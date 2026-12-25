@@ -6,24 +6,21 @@ EXIS is designed around a **Zero-Root by Default** and **Zero-Telemetry** archit
 
 | Mode | Root / `sudo` Required | Background Daemon | Network Access | Capabilities |
 | :--- | :---: | :---: | :---: | :--- |
-| **Default (Read-Only)** | **No** | **No** | Loopback `127.0.0.1` only | Unified Memory, Swap, AppleSMC/IOKit sensors, Local AI detection, Ollama tuning (with plist backup/restore) |
-| **Optional Fan Control** | One-time Admin Prompt | On-demand crash-safe watchdog only while manual RPM is active | **None** | `auto`, `auto-all`, `set <0..3> <rpm>`, `watch <ppid> <ms>` via minimal `/Library/Application Support/EXIS/exis-fan-helper` (`root:staff`, `4750`) |
+| **Default (Read-Only — Active)** | **No** | **No** | Loopback `127.0.0.1` only | Unified Memory, Swap, AppleSMC/IOKit sensors, Local AI detection, Ollama tuning (with plist backup/restore) |
+| **Fan Write Control (Disabled — Security Hold)** | Disabled | Planned: `SMAppService` LaunchDaemon + XPC | **None** | Disabled fail-closed across all layers until Developer ID signed `SMAppService` + XPC daemon with Team ID & Bundle ID verification ships |
 
-## `exis-fan-helper` Hardening & Future `SMAppService` Roadmap
+## Legacy `setuid` Fan Helper Hold & Recovery Policy
 
-Source code: [`app/src-tauri/src/bin/fan_helper.rs`](app/src-tauri/src/bin/fan_helper.rs)
+- **Why Legacy `setuid root` (`4750` / `4755`) Is Disabled:**
+  1. On macOS every standard user belongs to the `staff` group (`gid 20`), so a `4750 root:staff` setuid binary still allows any local process to invoke privileged actions without cryptographic caller identity.
+  2. Elevating a binary from a user-writable `.app` bundle via `osascript` without `-R` Team ID + Bundle ID verification introduces a TOCTOU race and accepts ad-hoc signatures.
+- **Multi-Layer Shutdown:** Helper installation (`install_fan_helper`) and all `set`/`watch` write paths are disabled fail-closed across UI, Tauri IPC, Rust services, the `exis-fan-helper` binary, and `build-exis.sh` (the binary is no longer bundled inside `EXIS.app`).
+- **Legacy Installation Audit & Safe Recovery:** On startup and in the Fan tab, EXIS inspects `/Library/Application Support/EXIS/exis-fan-helper` with `lstat`/`symlink_metadata` (owner UID/GID, octal permissions, symlink status). If a legacy helper exists on disk, EXIS displays a security alert with strictly two recovery actions:
+  1. **Restore Automatic** (`auto-all` / `auto <idx>` only — refused if symlinked or tampered)
+  2. **Remove Legacy Helper** (verified literal path, explicit confirmation dialog, restores Automatic first when safe)
+- **Permanent Architecture RFC:** See [`docs/SECURITY_DAEMON_RFC.md`](docs/SECURITY_DAEMON_RFC.md) for the Apple Developer ID `SMAppService` LaunchDaemon + XPC design using kernel-enforced code-signing requirements (`NSXPCListener.setConnectionCodeSigningRequirement(_:)` / `xpc_connection_set_peer_code_signing_requirement`, never PID).
 
-- **Explicit Opt-In & Risk Consent:** Fan control starts disabled (Read-Only). Enabling it requires explicitly checking the hardware risk acknowledgment (`TERMS.md`) and authenticating with macOS administrator credentials.
-- **Pre-Elevation Verification & Restricted Permissions:** Before elevation, EXIS verifies the bundled helper is a regular non-symlink file inside the app bundle and passes `codesign --verify --strict`. It is installed atomically as `root:staff` mode `4750` (world read/execute removed; directory `root:wheel` `755`). Outdated or legacy `4755` helpers trigger a startup banner prompting one-click update or removal.
-- **Strict Hardware Safety Guardrails:**
-  - Strict SMC key allowlist (`F[0..3]Md`, `F[0..3]Tg`, `FS! `, `Ftst`) and runtime command allowlist (`auto-all`, `auto <0..3>`, `set <0..3> <800..=10000>`).
-  - Hardware `F*Mn`/`F*Mx` RPM bounds enforced inside the helper itself.
-  - Soft Thermal Guard, 100°C emergency lock, crash-safe parent-PID/heartbeat watchdog (`watch`), and automatic restoration to macOS Automatic on app exit or uninstall.
-- **Known Limitation & Planned Upgrade (Pending Apple Developer ID):** Because this open-source release is currently distributed without a paid Apple Developer ID certificate, local fan writes use a `4750 root:staff` setuid helper rather than a signed `SMAppService` LaunchDaemon + XPC service with cryptographic Team ID caller verification. On shared multi-user Macs where other users belong to the `staff` group, prefer Read-Only mode or uninstall the helper. Once an Apple Developer ID is provisioned, `exis-fan-helper` will migrate to a notarized `SMAppService` LaunchDaemon + `NSXPCListener` enforcing `audit_token_t` + `TeamIdentifier` + Hardened Runtime checks.
-
-### One-Command Complete Removal of `exis-fan-helper`
-
-Fans can be restored to macOS Automatic and the helper removed via **Fan Control → Remove Helper**, or manually:
+### One-Command Manual Removal of Legacy `exis-fan-helper`
 
 ```bash
 sudo rm -f "/Library/Application Support/EXIS/exis-fan-helper"
