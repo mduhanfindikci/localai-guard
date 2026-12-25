@@ -45,6 +45,7 @@ impl ThermalPhase {
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug)]
 pub(crate) struct ThermalGuardState {
     pub(crate) phase: ThermalPhase,
@@ -52,6 +53,7 @@ pub(crate) struct ThermalGuardState {
     pub(crate) applied_auto_verified: bool,
 }
 
+#[cfg(test)]
 impl Default for ThermalGuardState {
     fn default() -> Self {
         Self {
@@ -62,96 +64,73 @@ impl Default for ThermalGuardState {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn should_run_auto_all(guard_state: &ThermalGuardState, safety_active: bool) -> bool {
     !guard_state.applied_auto_verified || safety_active
 }
 
-// ==================== FAN HELPER EXECUTION ====================
+// ==================== LEGACY SETUID HELPER AUDIT & RECOVERY ====================
 
-static FAN_WATCHDOG: std::sync::OnceLock<Mutex<Option<std::process::Child>>> =
-    std::sync::OnceLock::new();
-
-pub(crate) fn watchdog_slot() -> &'static Mutex<Option<std::process::Child>> {
-    FAN_WATCHDOG.get_or_init(|| Mutex::new(None))
-}
-
-pub(crate) fn is_fan_helper_installed() -> bool {
-    fs::symlink_metadata(HELPER_INSTALL_PATH).is_ok()
-}
-
-pub(crate) fn is_fan_helper_outdated() -> bool {
-    if !is_fan_helper_installed() {
-        return false;
+pub(crate) fn classify_legacy_helper_meta(
+    is_symlink: bool,
+    is_regular_file: bool,
+    owner_uid: Option<u32>,
+    mode_bits: Option<u32>,
+    parent_dir_safe: bool,
+) -> (bool, bool, &'static str) {
+    if is_symlink {
+        return (false, false, "symlink_tampered");
     }
-    let Some(bundled) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("exis-fan-helper")))
-    else {
-        return false;
+    if !is_regular_file {
+        return (false, false, "unsafe_permissions");
+    }
+    let Some(mode) = mode_bits else {
+        return (false, false, "unsafe_permissions");
     };
-    let (Ok(b_meta), Ok(i_meta)) = (fs::metadata(&bundled), fs::metadata(HELPER_INSTALL_PATH))
-    else {
-        return false;
+    let perm = mode & 0o7777;
+    let is_setuid = (perm & 0o4000) != 0;
+    let no_group_or_world_write = (perm & 0o022) == 0;
+    if owner_uid == Some(0) && is_setuid && no_group_or_world_write && parent_dir_safe {
+        let code = if perm == 0o4750 {
+            "legacy_setuid_4750"
+        } else if perm == 0o4755 {
+            "legacy_setuid_4755"
+        } else {
+            "legacy_setuid_other"
+        };
+        (true, true, code)
+    } else {
+        (is_setuid, false, "unsafe_permissions")
+    }
+}
+
+pub(crate) fn audit_legacy_fan_helper_at(path: &Path) -> LegacyHelperAudit {
+    let path_str = path.to_string_lossy().to_string();
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return LegacyHelperAudit {
+            present: false,
+            path: path_str,
+            is_symlink: false,
+            is_regular_file: false,
+            owner_uid: None,
+            group_gid: None,
+            mode_octal: None,
+            is_setuid: false,
+            parent_dir_safe: false,
+            can_restore_auto: false,
+            status_code: "none".into(),
+        };
     };
+
+    let ft = meta.file_type();
+    let is_symlink = ft.is_symlink();
+    let is_regular_file = ft.is_file();
 
     #[cfg(unix)]
-    let i_mode = {
+    let (owner_uid, group_gid, mode_bits, mode_octal, parent_dir_safe) = {
         use std::os::unix::fs::MetadataExt;
-        let m = i_meta.mode();
-        // Treat world-readable/executable legacy 4755 helper as outdated so user is prompted to tighten to 4750
-        if (m & 0o007) != 0 {
-            return true;
-        }
-        m
-    };
-    #[cfg(not(unix))]
-    let i_mode: u32 = 0;
-
-    if b_meta.len() != i_meta.len() {
-        return true;
-    }
-
-    type HelperCacheKey = (
-        u64,
-        Option<std::time::SystemTime>,
-        u64,
-        Option<std::time::SystemTime>,
-        u32,
-    );
-    static CACHE: std::sync::OnceLock<Mutex<Option<(HelperCacheKey, bool)>>> =
-        std::sync::OnceLock::new();
-    let key: HelperCacheKey = (
-        b_meta.len(),
-        b_meta.modified().ok(),
-        i_meta.len(),
-        i_meta.modified().ok(),
-        i_mode,
-    );
-    let slot = CACHE.get_or_init(|| Mutex::new(None));
-    if let Ok(guard) = slot.lock() {
-        if let Some((cached_key, cached_val)) = &*guard {
-            if *cached_key == key {
-                return *cached_val;
-            }
-        }
-    }
-
-    let outdated = match (fs::read(&bundled), fs::read(HELPER_INSTALL_PATH)) {
-        (Ok(b), Ok(i)) => b != i,
-        _ => false,
-    };
-    if let Ok(mut guard) = slot.lock() {
-        *guard = Some((key, outdated));
-    }
-    outdated
-}
-
-pub(crate) fn is_fan_helper_ready() -> bool {
-    let p = Path::new(HELPER_INSTALL_PATH);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let parent_ok = p
+        let perm = meta.mode() & 0o7777;
+        let parent_ok = path
             .parent()
             .and_then(|d| fs::symlink_metadata(d).ok())
             .map(|m| {
@@ -161,113 +140,53 @@ pub(crate) fn is_fan_helper_ready() -> bool {
                     && (m.mode() & 0o022) == 0
             })
             .unwrap_or(false);
-        if !parent_ok {
-            return false;
-        }
-        if let Ok(meta) = fs::symlink_metadata(p) {
-            return meta.file_type().is_file()
-                && !meta.file_type().is_symlink()
-                && meta.uid() == 0
-                && (meta.mode() & 0o4000) != 0
-                && (meta.mode() & 0o022) == 0;
-        }
+        (
+            Some(meta.uid()),
+            Some(meta.gid()),
+            Some(perm),
+            Some(format!("{perm:04o}")),
+            parent_ok,
+        )
+    };
+
+    #[cfg(not(unix))]
+    let (owner_uid, group_gid, mode_bits, mode_octal, parent_dir_safe) =
+        (None, None, None, None, false);
+
+    let (is_setuid, can_restore_auto, status_code) = classify_legacy_helper_meta(
+        is_symlink,
+        is_regular_file,
+        owner_uid,
+        mode_bits,
+        parent_dir_safe,
+    );
+
+    LegacyHelperAudit {
+        present: true,
+        path: path_str,
+        is_symlink,
+        is_regular_file,
+        owner_uid,
+        group_gid,
+        mode_octal,
+        is_setuid,
+        parent_dir_safe,
+        can_restore_auto,
+        status_code: status_code.into(),
     }
-    false
 }
 
-/// Strict allowlist of arguments passed to `run_fan_helper`.
+pub(crate) fn audit_legacy_fan_helper() -> LegacyHelperAudit {
+    audit_legacy_fan_helper_at(Path::new(HELPER_INSTALL_PATH))
+}
+
+/// Recovery-only allowlist of arguments passed to an already-installed legacy helper.
+/// Manual speed writes and watchdog invocations are strictly forbidden.
 pub(crate) fn is_fan_helper_arg_allowed(args: &[&str]) -> bool {
     match args {
         ["auto-all"] => true,
         ["auto", idx] => idx.parse::<u8>().is_ok_and(|i| i < 4),
-        ["set", idx, rpm] => {
-            idx.parse::<u8>().is_ok_and(|i| i < 4)
-                && rpm
-                    .parse::<u32>()
-                    .is_ok_and(|r| (800..=10_000).contains(&r))
-        }
         _ => false,
-    }
-}
-
-const WATCHDOG_HEARTBEAT_TIMEOUT_MS: u64 = 10_000;
-
-pub(crate) fn ensure_fan_watchdog() {
-    if !is_fan_helper_ready() {
-        return;
-    }
-    if let Ok(mut guard) = watchdog_slot().lock() {
-        if let Some(child) = guard.as_mut() {
-            if matches!(child.try_wait(), Ok(None)) {
-                return;
-            }
-        }
-        *guard = None;
-        let ppid = std::process::id().to_string();
-        let timeout_ms = WATCHDOG_HEARTBEAT_TIMEOUT_MS.to_string();
-        if let Ok(child) = Command::new(HELPER_INSTALL_PATH)
-            .env_clear()
-            .args(["watch", &ppid, &timeout_ms])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            *guard = Some(child);
-        }
-    }
-}
-
-fn reap_watchdog_child(mut child: std::process::Child) {
-    // Drop stdin first so a setuid-root watchdog wakes on POLLHUP and exits cleanly
-    // without relying on SIGKILL (which returns EPERM across privilege boundaries).
-    drop(child.stdin.take());
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
-        if !matches!(child.try_wait(), Ok(None)) {
-            return;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    let _ = child.kill();
-    let _ = child.try_wait();
-}
-
-pub(crate) fn send_fan_watchdog_heartbeat() {
-    use std::io::Write as _;
-    let dead_child = if let Ok(mut guard) = watchdog_slot().lock() {
-        let mut drop_dead = false;
-        if let Some(child) = guard.as_mut() {
-            let write_failed = child.stdin.as_mut().is_some_and(|stdin| {
-                stdin
-                    .write_all(b"HB\n")
-                    .and_then(|_| stdin.flush())
-                    .is_err()
-            });
-            if !matches!(child.try_wait(), Ok(None)) || write_failed {
-                drop_dead = true;
-            }
-        }
-        if drop_dead {
-            guard.take()
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    if let Some(child) = dead_child {
-        reap_watchdog_child(child);
-    }
-}
-
-pub(crate) fn stop_fan_watchdog() {
-    let child = watchdog_slot()
-        .lock()
-        .ok()
-        .and_then(|mut guard| guard.take());
-    if let Some(child) = child {
-        reap_watchdog_child(child);
     }
 }
 
@@ -275,11 +194,8 @@ pub(crate) fn run_fan_helper(args: &[&str]) -> bool {
     if !is_fan_helper_arg_allowed(args) {
         return false;
     }
-    if !is_fan_helper_ready() {
+    if !audit_legacy_fan_helper().can_restore_auto {
         return false;
-    }
-    if matches!(args.first().copied(), Some("set")) {
-        ensure_fan_watchdog();
     }
     Command::new(HELPER_INSTALL_PATH)
         .env_clear()
@@ -289,37 +205,35 @@ pub(crate) fn run_fan_helper(args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(test)]
 const MIN_VALID_TEMP_C: f64 = 1.0;
+#[cfg(test)]
 const MAX_VALID_TEMP_C: f64 = 130.0;
 
+#[cfg(test)]
 pub(crate) fn is_valid_temp_c(t: f64) -> bool {
     t.is_finite() && (MIN_VALID_TEMP_C..=MAX_VALID_TEMP_C).contains(&t)
 }
 
 pub(crate) fn apply_fan_auto_all() -> bool {
-    if !is_fan_helper_ready() {
-        stop_fan_watchdog();
+    if !audit_legacy_fan_helper().can_restore_auto {
         return false;
     }
-    let ok = if run_fan_helper(&["auto-all"]) {
-        true
-    } else {
-        let count = mac_hw::read_fans().len();
-        let mut per_fan_ok = count > 0;
-        for i in 0..count {
-            let idx_str = i.to_string();
-            if !run_fan_helper(&["auto", &idx_str]) {
-                per_fan_ok = false;
-            }
-        }
-        per_fan_ok
-    };
-    if ok {
-        stop_fan_watchdog();
+    if run_fan_helper(&["auto-all"]) {
+        return true;
     }
-    ok
+    let count = mac_hw::read_fans().len();
+    let mut per_fan_ok = count > 0;
+    for i in 0..count {
+        let idx_str = i.to_string();
+        if !run_fan_helper(&["auto", &idx_str]) {
+            per_fan_ok = false;
+        }
+    }
+    per_fan_ok
 }
 
+#[cfg(test)]
 pub(crate) fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
     match mode {
         "balanced" => (90.0, 82.0, 68.0),
@@ -328,6 +242,7 @@ pub(crate) fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn compute_chip_avg_temp(sensors: &[TempSensor]) -> Option<f64> {
     let cpu_avg = sensors
         .iter()
@@ -360,6 +275,7 @@ pub(crate) fn compute_chip_avg_temp(sensors: &[TempSensor]) -> Option<f64> {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn per_fan_guard_rpm(
     phase: ThermalPhase,
     primary_floor: u32,
@@ -383,6 +299,7 @@ pub(crate) fn per_fan_guard_rpm(
     scaled.clamp(f_min, f_max)
 }
 
+#[cfg(test)]
 pub(crate) fn evaluate_thermal_guard(
     state: &mut ThermalGuardState,
     enabled: bool,
@@ -506,12 +423,14 @@ pub(crate) fn evaluate_thermal_guard(
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FanAction {
     AutoAll,
     SetFans(Vec<(usize, u32)>),
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FanTickPlan {
     pub(crate) action: FanAction,
@@ -519,6 +438,7 @@ pub(crate) struct FanTickPlan {
     pub(crate) ai_boost: bool,
 }
 
+#[cfg(test)]
 pub(crate) fn plan_fan_tick(
     cfg: &AppConfig,
     sensors: &[TempSensor],
@@ -679,53 +599,4 @@ pub(crate) fn plan_fan_tick(
         safety_active,
         ai_boost,
     }
-}
-
-pub(crate) fn apply_fan_preset_tick(
-    cfg: &AppConfig,
-    sensors: &[TempSensor],
-    fans: &[FanInfo],
-    has_active_ai: bool,
-    high_stress: bool,
-    guard_state: &mut ThermalGuardState,
-) -> (bool, bool) {
-    if fans.is_empty() || !is_fan_helper_ready() {
-        guard_state.phase = ThermalPhase::Normal;
-        guard_state.current_rpm = 0;
-        guard_state.applied_auto_verified = false;
-        return (false, false);
-    }
-
-    let plan = plan_fan_tick(cfg, sensors, fans, has_active_ai, high_stress, guard_state);
-    match plan.action {
-        FanAction::AutoAll => {
-            if should_run_auto_all(guard_state, plan.safety_active) {
-                if !apply_fan_auto_all() {
-                    guard_state.applied_auto_verified = false;
-                    guard_state.phase = ThermalPhase::HelperError;
-                    guard_state.current_rpm = 0;
-                    return (true, false);
-                }
-                guard_state.applied_auto_verified = !plan.safety_active;
-            }
-        }
-        FanAction::SetFans(targets) => {
-            guard_state.applied_auto_verified = false;
-            let mut all_ok = true;
-            for (i, rpm) in targets {
-                if !run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]) {
-                    all_ok = false;
-                }
-            }
-            if !all_ok {
-                let _ = apply_fan_auto_all();
-                guard_state.applied_auto_verified = false;
-                guard_state.phase = ThermalPhase::HelperError;
-                guard_state.current_rpm = 0;
-                return (true, false);
-            }
-        }
-    }
-
-    (plan.safety_active, plan.ai_boost)
 }

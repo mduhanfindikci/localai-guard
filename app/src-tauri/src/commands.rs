@@ -39,15 +39,6 @@ pub(crate) fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-fn fan_config_changed(prev: &AppConfig, next: &AppConfig) -> bool {
-    prev.active_preset_id != next.active_preset_id
-        || prev.auto_switch_mode != next.auto_switch_mode
-        || prev.thermal_guard_enabled != next.thermal_guard_enabled
-        || prev.thermal_guard_mode != next.thermal_guard_mode
-        || prev.ai_cool_preset_id != next.ai_cool_preset_id
-        || prev.presets != next.presets
-}
-
 #[tauri::command]
 pub(crate) async fn save_config(
     app: tauri::AppHandle,
@@ -59,12 +50,11 @@ pub(crate) async fn save_config(
     tauri::async_runtime::spawn_blocking(move || cfg_to_save.save())
         .await
         .map_err(|e| format!("Yapılandırma kayıt görevi başarısız: {e}"))??;
-    let (dock_changed, fan_changed) = {
+    let dock_changed = {
         let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
         let dock_changed = guard.show_dock_icon != new_cfg.show_dock_icon;
-        let fan_changed = fan_config_changed(&guard, &new_cfg);
         *guard = new_cfg.clone();
-        (dock_changed, fan_changed)
+        dock_changed
     };
     #[cfg(target_os = "macos")]
     if dock_changed {
@@ -75,134 +65,115 @@ pub(crate) async fn save_config(
         };
         let _ = app.set_activation_policy(policy);
     }
-    if fan_changed {
-        let handle = app.clone();
-        // Apply fan preset immediately on fan-setting change without blocking UI
-        thread::spawn(move || {
-            let (sensors, fans) = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
-            let st = handle.state::<AppState>();
-            let has_ai = st.ai_active.load(Ordering::Relaxed);
-            let (safety, boost, phase) = {
-                let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
-                let (safety, boost) =
-                    apply_fan_preset_tick(&new_cfg, &sensors, &fans, has_ai, false, &mut guard);
-                (safety, boost, guard.phase)
-            };
-            st.safety_override.store(safety, Ordering::Relaxed);
-            st.ai_boost_active.store(boost, Ordering::Relaxed);
-            st.thermal_phase.store(phase.to_u8(), Ordering::Relaxed);
-        });
-    }
     Ok(())
 }
 
 #[tauri::command]
-pub(crate) async fn install_fan_helper() -> Result<bool, String> {
+pub(crate) async fn install_fan_helper() -> Result<bool, CommandError> {
     tauri::async_runtime::spawn_blocking(install_fan_helper_impl)
         .await
-        .map_err(|e| format!("Fan yardımcı kurulum görevi başarısız: {e}"))?
+        .map_err(|e| {
+            CommandError::new(
+                "TASK_JOIN_ERROR",
+                format!("Fan yardımcı kurulum görevi başarısız: {e}"),
+            )
+        })?
 }
 
-pub(crate) fn install_fan_helper_impl() -> Result<bool, String> {
-    if mac_hw::read_fans().is_empty() {
-        return Err(
-            "Bu Mac modelinde kontrol edilebilir donanım fanı bulunmuyor (pasif soğutma).".into(),
-        );
+pub(crate) fn install_fan_helper_impl() -> Result<bool, CommandError> {
+    Err(CommandError::new(
+        "FAN_HELPER_INSTALL_DISABLED",
+        "Güvenlik nedeniyle eski setuid fan yardımcısı kurulumu tüm katmanlarda kapatılmıştır. Fan yazma kontrolü yalnızca Apple Developer ID imzalı SMAppService + XPC mimarisiyle yeniden açılacaktır. Canlı sıcaklık ve fan izleme salt-okunur modda çalışır.",
+    ))
+}
+
+#[tauri::command]
+pub(crate) async fn restore_legacy_fan_auto() -> Result<LegacyAutoRestoreResult, CommandError> {
+    tauri::async_runtime::spawn_blocking(restore_legacy_fan_auto_impl)
+        .await
+        .map_err(|e| {
+            CommandError::new(
+                "TASK_JOIN_ERROR",
+                format!("Fan otomatiğe döndürme görevi başarısız: {e}"),
+            )
+        })?
+}
+
+pub(crate) fn restore_legacy_fan_auto_impl() -> Result<LegacyAutoRestoreResult, CommandError> {
+    let audit = audit_legacy_fan_helper();
+    if !audit.present {
+        return Err(CommandError::new(
+            "LEGACY_HELPER_NOT_FOUND",
+            "Diskte kurulu eski fan yardımcısı bulunamadı.",
+        ));
     }
-
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .and_then(|d| fs::canonicalize(d).ok())
-        .ok_or_else(|| "Uygulama dizini doğrulanamadı.".to_string())?;
-
-    let candidate = exe_dir.join("exis-fan-helper");
-    let meta = fs::symlink_metadata(&candidate).map_err(|_| {
-        "Paket içi exis-fan-helper dosyası bulunamadı. Önce 'cargo build --bin exis-fan-helper' çalıştırın."
-            .to_string()
-    })?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err("Güvenlik ihlali: exis-fan-helper geçerli bir normal dosya değil.".into());
+    if !audit.can_restore_auto {
+        return Err(CommandError::new(
+            "LEGACY_HELPER_UNSAFE_REFUSED",
+            format!(
+                "Güvenlik ihlali: {} doğrulanamıyor (durum: {}). Otomatiğe döndürme güvenlik nedeniyle engellendi; dosyayı kaldırın.",
+                audit.path, audit.status_code
+            ),
+        ));
     }
-
-    let src = fs::canonicalize(&candidate)
-        .map_err(|_| "exis-fan-helper dosya yolu doğrulanamadı.".to_string())?;
-    if !src.starts_with(&exe_dir) {
-        return Err("Güvenlik ihlali: yardımcı dosya uygulama paketi dışında.".into());
-    }
-
-    let src_raw = src
-        .to_str()
-        .ok_or_else(|| "Geçersiz UTF-8 dosya yolu.".to_string())?;
-    if src_raw.chars().any(|c| c.is_control()) {
-        return Err("Güvenlik ihlali: dosya yolunda geçersiz karakter algılandı.".into());
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let sig_ok = Command::new("/usr/bin/codesign")
-            .args(["--verify", "--strict", src_raw])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !sig_ok {
-            return Err(
-                "Güvenlik ihlali: paket içi exis-fan-helper imza doğrulamasından geçemedi.".into(),
-            );
-        }
-    }
-
-    // Stop any old watchdog before replacing the helper binary
-    stop_fan_watchdog();
-
-    let src_sh = src_raw.replace('\'', "'\\''");
-    let dst_dir = "/Library/Application Support/EXIS";
-    let tmp_path = format!("{}/.exis-fan-helper.tmp.$$", dst_dir);
-    // Restrict helper to root:staff (04750 — no world execute/read)
-    let shell_cmd = format!(
-        "/bin/mkdir -p '{d}' && /usr/sbin/chown root:wheel '{d}' && /bin/chmod 755 '{d}' && /bin/rm -f '{t}' && /bin/cp '{s}' '{t}' && /usr/sbin/chown root:staff '{t}' && /bin/chmod 4750 '{t}' && /bin/mv -f '{t}' '{h}'",
-        d = dst_dir,
-        t = tmp_path,
-        s = src_sh,
-        h = HELPER_INSTALL_PATH
-    );
-    let apple_script = format!(
-        "do shell script \"{}\" with administrator privileges",
-        shell_cmd.replace('\\', "\\\\").replace('"', "\\\"")
-    );
-
-    let out = Command::new("/usr/bin/osascript")
-        .args(["-e", &apple_script])
-        .output()
-        .map_err(|e| e.to_string())?;
-
-    if out.status.success() && is_fan_helper_ready() {
-        Ok(true)
-    } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() {
-            "Yönetici izni iptal edildi.".into()
-        } else {
-            err
+    if apply_fan_auto_all() {
+        Ok(LegacyAutoRestoreResult {
+            restored: true,
+            path: audit.path,
         })
+    } else {
+        Err(CommandError::new(
+            "LEGACY_AUTO_RESTORE_FAILED",
+            "Fanların macOS Otomatik moduna döndüğü doğrulanamadı.",
+        ))
     }
 }
 
 #[tauri::command]
-pub(crate) async fn uninstall_fan_helper() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(uninstall_fan_helper_impl)
+pub(crate) async fn uninstall_fan_helper(
+    confirmed: Option<bool>,
+) -> Result<LegacyUninstallResult, CommandError> {
+    let explicit_confirm = confirmed.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || uninstall_fan_helper_impl(explicit_confirm))
         .await
-        .map_err(|e| format!("Fan yardımcı kaldırma görevi başarısız: {e}"))?
+        .map_err(|e| {
+            CommandError::new(
+                "TASK_JOIN_ERROR",
+                format!("Fan yardımcı kaldırma görevi başarısız: {e}"),
+            )
+        })?
 }
 
-fn uninstall_fan_helper_impl() -> Result<bool, String> {
-    if is_fan_helper_ready() && !apply_fan_auto_all() {
-        return Err(
-            "Tüm fanların macOS Otomatik moduna döndüğü doğrulanamadı. Güvenlik için watchdog ve exis-fan-helper korunuyor."
-                .into(),
-        );
+pub(crate) fn uninstall_fan_helper_impl(
+    confirmed: bool,
+) -> Result<LegacyUninstallResult, CommandError> {
+    if !confirmed {
+        return Err(CommandError::new(
+            "UNINSTALL_CONFIRMATION_REQUIRED",
+            "Eski fan yardımcısını kaldırmak için açık kullanıcı onayı gereklidir.",
+        ));
     }
-    stop_fan_watchdog();
+    let audit = audit_legacy_fan_helper();
+    if !audit.present {
+        return Err(CommandError::new(
+            "LEGACY_HELPER_NOT_FOUND",
+            "Kaldırılacak eski fan yardımcısı bulunamadı.",
+        ));
+    }
+
+    let restored_auto = if audit.can_restore_auto {
+        if !apply_fan_auto_all() {
+            return Err(CommandError::new(
+                "LEGACY_AUTO_RESTORE_FAILED",
+                "Tüm fanların macOS Otomatik moduna döndüğü doğrulanamadı. Kaldırma işlemi güvenlik nedeniyle durduruldu.",
+            ));
+        }
+        true
+    } else {
+        // Never execute a symlinked or tampered file; remove only the verified literal path.
+        false
+    };
+
     let shell_cmd = format!(
         "/bin/rm -f '{}' && /bin/rmdir '/Library/Application Support/EXIS' 2>/dev/null || true",
         HELPER_INSTALL_PATH
@@ -214,8 +185,25 @@ fn uninstall_fan_helper_impl() -> Result<bool, String> {
     let out = Command::new("/usr/bin/osascript")
         .args(["-e", &apple_script])
         .output()
-        .map_err(|e| e.to_string())?;
-    Ok(out.status.success())
+        .map_err(|e| CommandError::new("OSASCRIPT_FAILED", e.to_string()))?;
+
+    if out.status.success() && !audit_legacy_fan_helper().present {
+        Ok(LegacyUninstallResult {
+            removed: true,
+            restored_auto,
+            path: HELPER_INSTALL_PATH.into(),
+        })
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(CommandError::new(
+            "LEGACY_UNINSTALL_FAILED",
+            if err.is_empty() {
+                "Yönetici izni iptal edildi veya dosya kaldırılamadı.".into()
+            } else {
+                err
+            },
+        ))
+    }
 }
 
 #[tauri::command]
@@ -720,6 +708,5 @@ pub(crate) fn hide_window(app: tauri::AppHandle) {
 
 #[tauri::command]
 pub(crate) async fn quit_app(app: tauri::AppHandle) {
-    let _ = tauri::async_runtime::spawn_blocking(apply_fan_auto_all).await;
     app.exit(0);
 }

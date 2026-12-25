@@ -919,6 +919,8 @@ pub(crate) fn collect_snapshot_with_options(
         });
     }
 
+    let legacy_fan_helper = audit_legacy_fan_helper();
+
     SystemSnapshot {
         chip_name,
         gpu_model: gpu_telemetry.model,
@@ -943,9 +945,10 @@ pub(crate) fn collect_snapshot_with_options(
         ssd_temp_c,
         sensors,
         fans,
-        fan_helper_ready: is_fan_helper_ready(),
-        fan_helper_installed: is_fan_helper_installed(),
-        fan_helper_outdated: is_fan_helper_outdated(),
+        fan_helper_ready: false,
+        fan_helper_installed: legacy_fan_helper.present,
+        fan_helper_outdated: legacy_fan_helper.present,
+        legacy_fan_helper,
         fan_safety_override: safety_override,
         fan_thermal_state: thermal_state,
         fan_ai_boost_active: ai_boost_active,

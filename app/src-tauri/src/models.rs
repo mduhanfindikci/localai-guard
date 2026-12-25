@@ -89,6 +89,49 @@ pub(crate) struct CleanResult {
     pub(crate) reclaimed_bytes: u64,
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CommandError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+impl CommandError {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LegacyHelperAudit {
+    pub(crate) present: bool,
+    pub(crate) path: String,
+    pub(crate) is_symlink: bool,
+    pub(crate) is_regular_file: bool,
+    pub(crate) owner_uid: Option<u32>,
+    pub(crate) group_gid: Option<u32>,
+    pub(crate) mode_octal: Option<String>,
+    pub(crate) is_setuid: bool,
+    pub(crate) parent_dir_safe: bool,
+    pub(crate) can_restore_auto: bool,
+    pub(crate) status_code: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LegacyAutoRestoreResult {
+    pub(crate) restored: bool,
+    pub(crate) path: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LegacyUninstallResult {
+    pub(crate) removed: bool,
+    pub(crate) restored_auto: bool,
+    pub(crate) path: String,
+}
+
 #[derive(Serialize, Clone)]
 pub(crate) struct SystemSnapshot {
     pub(crate) chip_name: String,
@@ -117,6 +160,7 @@ pub(crate) struct SystemSnapshot {
     pub(crate) fan_helper_ready: bool,
     pub(crate) fan_helper_installed: bool,
     pub(crate) fan_helper_outdated: bool,
+    pub(crate) legacy_fan_helper: LegacyHelperAudit,
     pub(crate) fan_safety_override: bool,
     pub(crate) fan_thermal_state: String,
     pub(crate) fan_ai_boost_active: bool,

@@ -77,14 +77,23 @@ const { invoke } = window.__TAURI__.core;
         noInstalledModels: 'Kurulu Ollama modeli bulunamadı.',
         fitTooltip: 'Aktif yüklü model RAM\'i geri kazanılabilir sayılır. KV Cache çarpanı: {kv} (x{mult})',
         fanSafetyBannerHtml: '<strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.',
-        fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda',
-        fanReadOnlyDesc: 'Devir ayarlamak için açık risk onayı ve tek seferlik yönetici izniyle yerel fan yardımcısı (4750 root:staff) kurulur; sonrasında şifre sormaz.',
-        btnEnableFan: 'Etkinleştir...', btnUpdateHelper: 'Güncelle...', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', btnResetDefaults: 'Varsayılana Sıfırla', msgResetDefaults: 'Fan profilleri varsayılana sıfırlandı (Otomatik).', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
+        fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda (Güvenlik Koruması)',
+        fanReadOnlyDesc: 'Eski setuid yardımcı kurulumu ve tüm devir yazma (set/watch) yolları güvenlik gereği tüm katmanlarda kapatılmıştır. Apple Developer ID imzalı SMAppService + XPC servisi hazır olana kadar canlı sıcaklık ve RPM izleme salt-okunur çalışır.',
+        badgeReadOnly: 'Salt-Okunur', btnRestoreAuto: 'Otomatiğe Döndür', fanEditorTitle: 'Fan İzleme (Salt-Okunur)', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
+        fanReadOnlyDetailsHtml: '• Canlı fan devri ve tüm AppleSMC / IOKit sıcaklık sensörleri yönetici izni olmadan okunur.<br/>• Manuel RPM ayarı ve özel eğri yazma, Apple Developer ID imzalı <strong>SMAppService + XPC</strong> mimarisiyle (Team ID &amp; Bundle ID doğrulamalı) yeniden açılacaktır.',
         bannerSensorFault: 'Sensör okuma hatası: Güvenlik için fanlar macOS Otomatik moduna döndürüldü.',
         bannerHelperError: 'Fan yardımcısı hatası: Güvenlik için macOS Otomatik modu devrede.',
-        legacyHelperWarnTitle: 'Eski Fan Yardımcısı Algılandı (Watchdog Güncellemesi Gerekli)',
-        legacyHelperWarnDesc: 'Sisteminizde eski sürüm bir exis-fan-helper kurulu. Çökme koruması (watchdog) ve 4750 izin sıkılaştırması için yardımcıyı güncelleyin veya kaldırın.',
-        fanRiskAckLbl: 'AppleSMC fan kontrolünün düşük seviyeli donanım kayıtlarına yazdığını ve sorumluluğun bana ait olduğunu onaylıyorum (TERMS.md).',
+        legacyHelperWarnTitle: 'Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Algılandı',
+        legacyHelperWarnDesc: 'Diskte eski setuid fan yardımcısı kurulu. EXIS güvenlik için bu ikiliyle devir yazmaz veya watchdog başlatmaz. Yalnızca fanları otomatiğe döndürebilir ve yardımcıyı kaldırabilirsiniz.',
+        btnRemoveHelper: 'Eski Yardımcıyı Kaldır...',
+        hwSafetyTitle: 'Donanım Güvenliği',
+        hwSafetyHtml: '• EXIS şu an hiçbir AppleSMC fan yazma (<code>set</code> / <code>watch</code>) komutu çalıştırmaz.<br/>• Diskte eski bir <code>setuid</code> yardımcı (<code>4750</code> / <code>4755</code>) algılanırsa yalnızca <strong>Otomatiğe Döndür</strong> ve onaylı <strong>Eski Yardımcıyı Kaldır</strong> eylemleri sunulur.<br/>• Kalıcı mimari tasarımı: <code>docs/SECURITY_DAEMON_RFC.md</code> (SMAppService + XPC).',
+        removeHelperTitle: 'Eski Fan Yardımcısını Kaldır',
+        removeHelperDesc: 'Doğrulanmış sabit yoldaki eski setuid yardımcısı kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.',
+        btnConfirmRemoveHelper: 'Onayla ve Kaldır',
+        msgAutoRestored: 'Fanlar macOS Otomatik moduna döndürüldü.',
+        msgHelperRemoved: 'Eski fan yardımcısı başarıyla kaldırıldı.',
+        auditPathLbl: 'Yol', auditOwnerLbl: 'Sahip', auditModeLbl: 'İzin', auditSymlinkYes: 'UYARI: Sembolik bağ (çalıştırılmaz)', auditSymlinkNo: 'Normal dosya',
         fanModeAutoHtml: '<strong>Otomatik (macOS)</strong> — Sistem sıcaklığa göre yönetir',
         fanModeFixedHtml: '<strong>Sabit devir değeri</strong>',
         fanModeSensorHtml: '<strong>Sensör-bazlı değer</strong>',
@@ -99,8 +108,6 @@ const { invoke } = window.__TAURI__.core;
         boostActive: 'Otomatik Soğutma Devrede', boostReady: 'Hazır · Beklemede', boostOff: 'Pasif',
         fanProfilesTitle: 'Fan Profilleri', btnCreateProfile: '+ Profil Oluştur', btnDelete: 'Sil', badgeActive: 'Aktif',
         presetAutoDesc: 'macOS otomatik eğrisi', presetFixedDesc: 'Sabit {rpm} RPM',
-        hwSafetyTitle: 'Donanım Güvenliği', btnRemoveHelper: 'Yardımcıyı Kaldır',
-        hwSafetyHtml: '• Donanım minimum devrinin altına inilemez.<br/>• Seçili eşikte kademeli artış ve <strong>2000 RPM</strong> denge tabanı; <strong>100°C</strong> acil sınır kilitlidir.<br/>• Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.<br/>• <strong>Risk Bilgilendirmesi:</strong> AppleSMC fan yazma işlemi belgelenmemiş düşük seviyeli donanım kayıtlarını kullanır; etkinleştirildiğinde kullanım sorumluluğu kullanıcıya aittir (bkz. TERMS.md).',
         tuningTitle: 'Ollama Bellek & Hız Optimizasyonu',
         lblFlashAttn: 'Flash Attention', descFlashAttn: 'Uzun bağlamda daha hızlı yanıt ve daha düşük VRAM',
         lblKvCache: 'KV Cache Tipi', descKvCache: 'q8_0 kalite kaybı olmadan yaklaşık %35 RAM tasarrufu sağlar',
@@ -186,14 +193,23 @@ const { invoke } = window.__TAURI__.core;
         noInstalledModels: 'No installed Ollama models found.',
         fitTooltip: 'Loaded model RAM is counted as reclaimable. KV Cache factor: {kv} (x{mult})',
         fanSafetyBannerHtml: '<strong>Safety Override Active:</strong> Chip reached 88°C threshold; emergency max cooling is engaged.',
-        fanReadOnlyTitle: 'Fan Control in Read-Only Mode',
-        fanReadOnlyDesc: 'To adjust RPM, a minimal local fan helper (4750 root:staff) is installed once after explicit risk consent and admin authorization; no password needed afterward.',
-        btnEnableFan: 'Enable...', btnUpdateHelper: 'Update...', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', btnResetDefaults: 'Reset Defaults', msgResetDefaults: 'Fan profiles restored to defaults (Automatic).', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
+        fanReadOnlyTitle: 'Fan Control in Read-Only Mode (Security Hold)',
+        fanReadOnlyDesc: 'Legacy setuid helper installation and all fan write paths (set/watch) are disabled across every layer for security. Live temperature and RPM telemetry remains active in read-only mode until a Developer ID signed SMAppService + XPC daemon ships.',
+        badgeReadOnly: 'Read-Only', btnRestoreAuto: 'Restore Automatic', fanEditorTitle: 'Fan Telemetry (Read-Only)', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
+        fanReadOnlyDetailsHtml: '• Live fan RPM and AppleSMC / IOKit temperature sensors are read without administrator privileges.<br/>• Manual RPM and custom curves will return only with an Apple Developer ID signed <strong>SMAppService + XPC</strong> daemon verifying Team ID and Bundle ID.',
         bannerSensorFault: 'Sensor read fault: Fans restored to macOS Automatic mode for hardware safety.',
         bannerHelperError: 'Fan helper error: Fans kept in macOS Automatic mode for safety.',
-        legacyHelperWarnTitle: 'Outdated Fan Helper Detected (Watchdog Update Recommended)',
-        legacyHelperWarnDesc: 'An older exis-fan-helper binary is installed on this Mac. Update it for crash-safe watchdog support and 4750 permission hardening, or remove it cleanly.',
-        fanRiskAckLbl: 'I acknowledge that AppleSMC fan control writes to undocumented hardware registers and I use it at my own risk (TERMS.md).',
+        legacyHelperWarnTitle: 'Security Alert: Legacy Setuid Fan Helper Detected',
+        legacyHelperWarnDesc: 'A legacy setuid fan helper is installed on disk. EXIS never invokes set or watch on it. You may only restore fans to macOS Automatic and remove the legacy helper.',
+        btnRemoveHelper: 'Remove Legacy Helper...',
+        hwSafetyTitle: 'Hardware Safety',
+        hwSafetyHtml: '• EXIS executes zero AppleSMC fan write (<code>set</code> / <code>watch</code>) commands.<br/>• If a legacy <code>setuid</code> helper (<code>4750</code> / <code>4755</code>) exists on disk, only <strong>Restore Automatic</strong> and confirmed <strong>Remove Legacy Helper</strong> are exposed.<br/>• Permanent architecture RFC: <code>docs/SECURITY_DAEMON_RFC.md</code> (SMAppService + XPC).',
+        removeHelperTitle: 'Remove Legacy Fan Helper',
+        removeHelperDesc: 'The legacy setuid helper at the verified fixed path will be removed. If safe to execute, fans are restored to macOS Automatic first.',
+        btnConfirmRemoveHelper: 'Confirm & Remove',
+        msgAutoRestored: 'Fans restored to macOS Automatic mode.',
+        msgHelperRemoved: 'Legacy fan helper removed cleanly.',
+        auditPathLbl: 'Path', auditOwnerLbl: 'Owner', auditModeLbl: 'Mode', auditSymlinkYes: 'WARNING: Symlink (refused to execute)', auditSymlinkNo: 'Regular file',
         fanModeAutoHtml: '<strong>Automatic (macOS)</strong> — Managed dynamically by macOS',
         fanModeFixedHtml: '<strong>Fixed RPM value</strong>',
         fanModeSensorHtml: '<strong>Sensor-based curve</strong>',
@@ -208,8 +224,6 @@ const { invoke } = window.__TAURI__.core;
         boostActive: 'Auto Cooling Active', boostReady: 'Armed · Standby', boostOff: 'Inactive',
         fanProfilesTitle: 'Fan Profiles', btnCreateProfile: '+ New Profile', btnDelete: 'Delete', badgeActive: 'Active',
         presetAutoDesc: 'macOS automatic curve', presetFixedDesc: 'Fixed {rpm} RPM',
-        hwSafetyTitle: 'Hardware Safety', btnRemoveHelper: 'Remove Helper',
-        hwSafetyHtml: '• Cannot drop below hardware minimum RPM.<br/>• Gradual thermal ramp with a <strong>2000 RPM</strong> equilibrium floor; <strong>100°C</strong> hard emergency lock.<br/>• Fan control automatically restores to <strong>macOS Automatic</strong> on app exit.<br/>• <strong>Risk Acknowledgment:</strong> AppleSMC fan writes rely on undocumented low-level hardware registers and are used strictly at your own risk when enabled (see TERMS.md).',
         tuningTitle: 'Ollama Memory & Speed Tuning',
         lblFlashAttn: 'Flash Attention', descFlashAttn: 'Faster long-context inference with lower VRAM overhead',
         lblKvCache: 'KV Cache Type', descKvCache: 'q8_0 saves ~35% KV cache memory with negligible quality loss',
@@ -477,79 +491,12 @@ const { invoke } = window.__TAURI__.core;
     }
 
     function renderPresetsUI() {
-      if (!cfg) return;
-      const savedPresets = cfg.presets.filter(p => p.id !== 'custom_live');
-      document.getElementById('presetList').innerHTML = savedPresets.map(p => {
-        const isActive = p.id === cfg.active_preset_id;
-        const desc = p.mode === 'auto' ? t('presetAutoDesc')
-          : p.mode === 'fixed' ? t('presetFixedDesc', { rpm: p.fixed_rpm })
-          : `${p.sensor_name} (${p.start_temp}°C - ${p.max_temp}°C)`;
-        const delBtn = p.id === 'auto' ? '' : `<button class="btn danger btn-sm" data-action="delete-preset" data-arg="${esc(p.id)}">${t('btnDelete')}</button>`;
-        return `<div class="preset-item ${isActive ? 'active' : ''}" data-action="select-preset" data-arg="${esc(p.id)}">
-          <div><strong>${esc(displayPresetName(p))}</strong><div class="muted">${esc(desc)}</div></div>
-          <div class="u-s49">
-            ${isActive ? `<span class="badge b-cool">${t('badgeActive')}</span>` : ''}
-            ${delBtn}
-          </div>
-        </div>`;
-      }).join('');
-
-      const nonAuto = savedPresets.filter(p => p.mode !== 'auto');
-      document.getElementById('pAiCoolPreset').innerHTML = nonAuto.length
-        ? nonAuto.map(p => `<option value="${esc(p.id)}" ${p.id === cfg.ai_cool_preset_id ? 'selected' : ''}>${esc(displayPresetName(p))}</option>`).join('')
-        : '<option value="">—</option>';
-      const asMode = cfg.auto_switch_mode || (cfg.stress_auto_cool ? 'stress' : cfg.ai_auto_cool ? 'ai' : 'off');
-      cfg.auto_switch_mode = asMode;
-      document.querySelectorAll('[data-autoswitch]').forEach(btn => {
-        const active = btn.getAttribute('data-autoswitch') === asMode;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-checked', active ? 'true' : 'false');
-      });
-      document.getElementById('autoPresetRow')?.classList.toggle('dimmed', asMode === 'off');
-
-      const tgEnabled = cfg.thermal_guard_enabled !== false;
-      cfg.thermal_guard_enabled = tgEnabled;
-      const tgMode = cfg.thermal_guard_mode || 'soft';
-      cfg.thermal_guard_mode = tgMode;
-      const tgChk = document.getElementById('pThermalGuardEnabled');
-      if (tgChk) tgChk.checked = tgEnabled;
-      document.getElementById('thermalGuardSeg')?.classList.toggle('dimmed', !tgEnabled);
-      document.querySelectorAll('[data-tguard]').forEach(btn => {
-        const active = tgEnabled && btn.getAttribute('data-tguard') === tgMode;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-checked', active ? 'true' : 'false');
-      });
-      const tgFloorEl = document.getElementById('thermalGuardFloorLbl');
-      if (tgFloorEl) tgFloorEl.textContent = tgEnabled ? t('lblGuardFloor') : t('lblGuardOffShort');
-      const tgDescEl = document.getElementById('thermalGuardDesc');
-      if (tgDescEl) {
-        tgDescEl.textContent = !tgEnabled
-          ? t('tgDescOff')
-          : tgMode === 'balanced' ? t('tgDescBalanced') : tgMode === 'late' ? t('tgDescLate') : t('tgDescSoft');
-      }
-
       const cpAs = document.getElementById('cockpitAutoSwitch');
-      if (cpAs) {
-        cpAs.textContent = asMode === 'ai' ? t('optAsAi') : asMode === 'stress' ? t('optAsStress') : t('optAsOff');
-      }
+      if (cpAs) cpAs.textContent = t('badgeReadOnly');
       const cpTg = document.getElementById('cockpitThermalGuard');
-      if (cpTg) {
-        cpTg.textContent = !tgEnabled
-          ? t('lblGuardOffShort')
-          : tgMode === 'balanced' ? t('optTgBalanced') : tgMode === 'late' ? t('optTgLate') : t('optTgSoft');
-      }
-
-      const cur = cfg.presets.find(p => p.id === cfg.active_preset_id) || cfg.presets[0];
-      const customBadge = document.getElementById('customLiveBadge');
-      if (customBadge) customBadge.style.display = (cur && cur.id === 'custom_live') ? 'inline-flex' : 'none';
-      if (cur) {
-        document.getElementById('fanModeBadge').textContent = displayPresetName(cur);
-        document.getElementById('fixedRpmSlider').value = cur.fixed_rpm;
-        document.getElementById('fixedRpmNum').value = cur.fixed_rpm;
-        document.getElementById('sensorStartTemp').value = cur.start_temp;
-        document.getElementById('sensorMaxTemp').value = cur.max_temp;
-        setEditorMode(cur.mode === 'sensor' ? 'sensor' : 'fixed');
-      }
+      if (cpTg) cpTg.textContent = t('badgeReadOnly');
+      const modeBadge = document.getElementById('fanModeBadge');
+      if (modeBadge) modeBadge.textContent = t('badgeReadOnly');
     }
 
     function buildDetailedReport(s) {
@@ -749,67 +696,46 @@ const { invoke } = window.__TAURI__.core;
       renderSensorTable(s);
     }
 
+    function fmtErr(e) {
+      if (e && typeof e === 'object') {
+        if (e.code && e.message) return `[${e.code}] ${e.message}`;
+        if (e.message) return String(e.message);
+      }
+      return String(e || 'Error');
+    }
+
+    function formatLegacyAuditLine(audit) {
+      if (!audit || !audit.present) return '';
+      const owner = audit.owner_uid !== null && audit.owner_uid !== undefined
+        ? `uid:${audit.owner_uid} gid:${audit.group_gid ?? '?'}`
+        : '?';
+      const mode = audit.mode_octal || '?';
+      const kind = audit.is_symlink ? t('auditSymlinkYes') : t('auditSymlinkNo');
+      return `${t('auditPathLbl')}: ${audit.path} · ${t('auditOwnerLbl')}: ${owner} · ${t('auditModeLbl')}: ${mode} · ${kind}`;
+    }
+
     function renderFanTab(s) {
       const hasFans = s.fans.length > 0;
       const fanlessEl = $('fanlessBanner');
       if (fanlessEl) fanlessEl.style.display = hasFans ? 'none' : 'flex';
       const helperEl = $('fanHelperBanner');
-      if (helperEl) helperEl.style.display = (hasFans && !s.fan_helper_ready) ? 'flex' : 'none';
-      const enableBtn = $('btnEnableFan');
-      if (enableBtn) enableBtn.disabled = !hasFans;
-      const removeEl = $('btnRemoveHelper');
-      if (removeEl) removeEl.style.display = (s.fan_helper_installed || s.fan_helper_ready) ? 'inline-flex' : 'none';
+      if (helperEl) helperEl.style.display = hasFans ? 'flex' : 'none';
+
+      const audit = s.legacy_fan_helper;
+      const legacyFanEl = $('fanLegacyBanner');
+      if (legacyFanEl) legacyFanEl.style.display = (audit && audit.present) ? 'flex' : 'none';
+      setText('fanLegacyAuditMeta', formatLegacyAuditLine(audit));
+      const restoreFanBtn = $('btnRestoreLegacyAutoFan');
+      if (restoreFanBtn) restoreFanBtn.disabled = !(audit && audit.can_restore_auto);
 
       const sb = $('fanSafetyBanner');
-      const sbText = $('fanSafetyBannerText');
-      const tState = s.fan_thermal_state || (s.fan_safety_override ? 'emergency' : 'normal');
-      if (sb && sbText) {
-        if (hasFans && tState !== 'normal') {
-          sb.style.display = 'flex';
-          if (tState === 'sensor_fault') {
-            sb.className = 'banner warn';
-            setText('fanSafetyBannerText', t('bannerSensorFault'));
-          } else if (tState === 'helper_error') {
-            sb.className = 'banner warn';
-            setText('fanSafetyBannerText', t('bannerHelperError'));
-          } else {
-            sb.className = 'banner ' + (tState === 'emergency' ? 'warn' : tState === 'ramping' ? 'amber' : 'info');
-            setHtml(
-              'fanSafetyBannerText',
-              tState === 'emergency' ? t('bannerEmergencyHtml') : tState === 'ramping' ? t('bannerRampingHtml') : t('bannerHoldingHtml')
-            );
-          }
-        } else {
-          sb.style.display = 'none';
-        }
-      }
-
-      const boostBadge = $('aiBoostBadge');
-      if (boostBadge) {
-        const asArmed = cfg && cfg.auto_switch_mode && cfg.auto_switch_mode !== 'off';
-        setText('aiBoostBadge', s.fan_ai_boost_active ? t('boostActive') : (asArmed ? t('boostReady') : t('boostOff')));
-        const bCls = 'badge ' + (s.fan_ai_boost_active ? 'b-cool' : 'b-off');
-        if (boostBadge.className !== bCls) boostBadge.className = bCls;
-      }
+      if (sb) sb.style.display = 'none';
 
       if (s.fans.length > 0) {
         const f = s.fans[0];
         setText('fanEditorRange', `${f.min_rpm} — ${f.current_rpm} — ${f.max_rpm} RPM`);
-        const slider = $('fixedRpmSlider');
-        const num = $('fixedRpmNum');
-        if (slider && Number(slider.min) !== f.min_rpm) slider.min = f.min_rpm;
-        if (slider && Number(slider.max) !== f.max_rpm) slider.max = f.max_rpm;
-        if (num && Number(num.min) !== f.min_rpm) num.min = f.min_rpm;
-        if (num && Number(num.max) !== f.max_rpm) num.max = f.max_rpm;
       } else {
         setText('fanEditorRange', t('fanlessBadge'));
-      }
-
-      const sel = $('sensorTargetSelect');
-      if (sel && s.sensors.length > 0 && sel.options.length !== s.sensors.length) {
-        const prevVal = sel.value || (cfg?.presets.find(p => p.id === cfg.active_preset_id)?.sensor_name) || 'CPU Core Average';
-        sel.innerHTML = s.sensors.map(sn => `<option value="${esc(sn.name)}">${esc(sn.name)}</option>`).join('');
-        sel.value = prevVal;
       }
     }
 
@@ -896,10 +822,14 @@ const { invoke } = window.__TAURI__.core;
       const memGb = Math.round(s.total_mem / (1024 ** 3));
       setText('chipPill', `${s.chip_name} · ${memGb} GB`);
 
+      const audit = s.legacy_fan_helper;
       const legacyBanner = $('legacyHelperStartupBanner');
       if (legacyBanner) {
-        legacyBanner.style.display = s.fan_helper_outdated ? 'flex' : 'none';
+        legacyBanner.style.display = (audit && audit.present) ? 'flex' : 'none';
       }
+      setText('legacyHelperAuditMeta', formatLegacyAuditLine(audit));
+      const restoreGlobalBtn = $('btnRestoreLegacyAutoGlobal');
+      if (restoreGlobalBtn) restoreGlobalBtn.disabled = !(audit && audit.can_restore_auto);
 
       ramHistory.push(s.ram_pct);
       if (ramHistory.length > 35) ramHistory.shift();
@@ -952,28 +882,44 @@ const { invoke } = window.__TAURI__.core;
       setTimeout(() => fb.textContent = '', 5000);
     }
 
-    function openFanPermModal() {
+    function openRemoveHelperModal() {
+      const audit = lastSnap?.legacy_fan_helper;
+      if (!audit || !audit.present) return;
       lastFocusedBeforeModal = document.activeElement;
-      const ack = document.getElementById('fanRiskAck');
-      const allowBtn = document.getElementById('btnAllowHelper');
-      if (ack) ack.checked = false;
-      if (allowBtn) allowBtn.disabled = true;
-      document.getElementById('fanPermModal').classList.add('open');
+      const box = document.getElementById('removeHelperDetails');
+      if (box) {
+        const owner = audit.owner_uid !== null && audit.owner_uid !== undefined
+          ? `uid:${audit.owner_uid} / gid:${audit.group_gid ?? '?'}`
+          : '?';
+        const kind = audit.is_symlink ? t('auditSymlinkYes') : t('auditSymlinkNo');
+        box.innerHTML = `
+          <div><strong>${esc(t('auditPathLbl'))}:</strong> <code class="path">${esc(audit.path)}</code></div>
+          <div><strong>${esc(t('auditOwnerLbl'))}:</strong> <code>${esc(owner)}</code> · <strong>${esc(t('auditModeLbl'))}:</strong> <code>${esc(audit.mode_octal || '?')}</code></div>
+          <div>${esc(kind)}</div>`;
+      }
+      document.getElementById('removeHelperModal')?.classList.add('open');
     }
 
-    async function confirmEnableFanHelper() {
-      const ack = document.getElementById('fanRiskAck');
-      if (ack && !ack.checked) return;
-      closeModals();
-      const msg = document.getElementById('fanMsg');
-      msg.textContent = t('msgWaitAdmin');
+    async function restoreLegacyFanAuto() {
       try {
-        await invoke('install_fan_helper');
-        msg.textContent = t('msgHelperReady');
-        await refreshAll(true);
+        await invoke('restore_legacy_fan_auto');
+        showFanMsg(t('msgAutoRestored'));
       } catch (e) {
-        msg.textContent = t('msgHelperErr', { err: e });
+        showFanMsg(fmtErr(e));
       }
+      await refreshAll(true);
+    }
+
+    async function confirmRemoveLegacyHelper() {
+      closeModals();
+      showFanMsg(t('msgWaitAdmin'));
+      try {
+        await invoke('uninstall_fan_helper', { confirmed: true });
+        showFanMsg(t('msgHelperRemoved'));
+      } catch (e) {
+        showFanMsg(fmtErr(e));
+      }
+      await refreshAll(true);
     }
 
     // ---- ACTIONS ----
@@ -1003,48 +949,16 @@ const { invoke } = window.__TAURI__.core;
       catch (e) { console.error(e); }
     }
 
-    // ---- FAN CONTROL ----
-    function updateEditorSummaries() {
-      const rpm = document.getElementById('fixedRpmNum')?.value || '1500';
-      const s = document.getElementById('sensorStartTemp')?.value || '52';
-      const m = document.getElementById('sensorMaxTemp')?.value || '78';
-      const fEl = document.getElementById('fixedSummary');
-      const sEl = document.getElementById('sensorSummary');
-      if (fEl) fEl.textContent = `${rpm} RPM`;
-      if (sEl) sEl.textContent = `${s}–${m}°C`;
-    }
-    function setEditorMode(mode) {
-      const isSensor = mode === 'sensor';
-      const fmS = document.getElementById('fmSensor');
-      const fmF = document.getElementById('fmFixed');
-      if (fmS) fmS.checked = isSensor;
-      if (fmF) fmF.checked = !isSensor;
-      document.getElementById('accFixed')?.classList.toggle('open', !isSensor);
-      document.getElementById('accSensor')?.classList.toggle('open', isSensor);
-      updateEditorSummaries();
-    }
-    function syncFixedFromSlider() {
-      document.getElementById('fixedRpmNum').value = document.getElementById('fixedRpmSlider').value;
-      setEditorMode('fixed');
-    }
-    function syncFixedFromNum() {
-      document.getElementById('fixedRpmSlider').value = document.getElementById('fixedRpmNum').value;
-      setEditorMode('fixed');
-    }
-    async function disableFanHelper() {
-      try {
-        await invoke('uninstall_fan_helper');
-      } catch (err) {
-        showFanMsg(String(err || 'Helper error'));
-      }
-      await refreshAll(true);
+    // ---- FAN RECOVERY & CONFIG PERSISTENCE ----
+    function disableFanHelper() {
+      openRemoveHelperModal();
     }
     async function persistConfig(nextCfg) {
       try {
         await invoke('save_config', { newCfg: nextCfg });
         return true;
       } catch (err) {
-        showFanMsg(`${t('msgSaveErr')}: ${String(err)}`);
+        showFanMsg(`${t('msgSaveErr')}: ${fmtErr(err)}`);
         cfg = await invoke('get_config').catch(() => cfg);
         renderPresetsUI();
         return false;
@@ -1053,137 +967,10 @@ const { invoke } = window.__TAURI__.core;
     let fanMsgTimer = null;
     function showFanMsg(text) {
       const el = document.getElementById('fanMsg');
+      if (!el) return;
       if (fanMsgTimer) clearTimeout(fanMsgTimer);
       el.textContent = text;
-      if (text) fanMsgTimer = setTimeout(() => { el.textContent = ''; }, 3500);
-    }
-    async function selectPreset(id) {
-      cfg.active_preset_id = id;
-      if (!(await persistConfig(cfg))) return;
-      renderPresetsUI();
-      if (id !== 'auto' && !lastSnap?.fan_helper_ready) {
-        showFanMsg(t('msgCustomNeedHelper'));
-      } else {
-        showFanMsg('');
-      }
-      setTimeout(refreshAll, 700);
-    }
-
-    async function resetFanDefaults() {
-      cfg.presets = [
-        { id: 'auto', name: 'Otomatik (macOS)', mode: 'auto', fixed_rpm: 1000, sensor_name: 'CPU Core Average', start_temp: 55, max_temp: 82, builtin: true },
-        { id: 'quiet', name: 'Sessiz (1500 RPM)', mode: 'fixed', fixed_rpm: 1500, sensor_name: 'CPU Core Average', start_temp: 55, max_temp: 82, builtin: true },
-        { id: 'ai_cool', name: 'Dengeli Eğri (52-78°C)', mode: 'sensor', fixed_rpm: 3000, sensor_name: 'CPU Core Average', start_temp: 52, max_temp: 78, builtin: true },
-        { id: 'max', name: 'Tam Patlama (Maksimum)', mode: 'fixed', fixed_rpm: 4900, sensor_name: 'CPU Core Average', start_temp: 50, max_temp: 75, builtin: true }
-      ];
-      cfg.active_preset_id = 'auto';
-      cfg.ai_cool_preset_id = 'ai_cool';
-      if (!(await persistConfig(cfg))) return;
-      renderPresetsUI();
-      showFanMsg(t('msgResetDefaults'));
-      setTimeout(refreshAll, 700);
-    }
-    async function deletePreset(id) {
-      const removed = cfg.presets.find(p => p.id === id);
-      cfg.presets = cfg.presets.filter(p => p.id !== id);
-      if (cfg.active_preset_id === id) cfg.active_preset_id = 'auto';
-      if (cfg.ai_cool_preset_id === id) {
-        cfg.ai_cool_preset_id = cfg.presets.find(p => p.mode !== 'auto')?.id || 'ai_cool';
-      }
-      if (!(await persistConfig(cfg))) return;
-      renderPresetsUI();
-      showFanMsg(removed ? t('msgProfileDeleted', { name: displayPresetName(removed) }) : '');
-      setTimeout(refreshAll, 600);
-    }
-    function readEditorMode() {
-      const mode = document.querySelector('input[name="fanMode"]:checked')?.value || 'fixed';
-      return {
-        mode,
-        fixed_rpm: Number(document.getElementById('fixedRpmNum').value) || 2400,
-        sensor_name: document.getElementById('sensorTargetSelect').value || 'CPU Core Average',
-        start_temp: Number(document.getElementById('sensorStartTemp').value) || 52,
-        max_temp: Number(document.getElementById('sensorMaxTemp').value) || 78
-      };
-    }
-    async function applyCustomFanNow() {
-      const ed = readEditorMode();
-      if (ed.mode === 'auto') {
-        await selectPreset('auto');
-        showFanMsg(t('msgAutoApplied'));
-        return;
-      }
-      const existing = cfg.presets.find(p => p.id === 'custom_live');
-      const item = {
-        id: 'custom_live',
-        name: ed.mode === 'fixed'
-          ? t('customFixedName', { rpm: ed.fixed_rpm })
-          : t('customSensorName', { s: ed.start_temp, m: ed.max_temp }),
-        ...ed,
-        builtin: false
-      };
-      if (existing) Object.assign(existing, item);
-      else cfg.presets.push(item);
-      cfg.active_preset_id = 'custom_live';
-      if (!(await persistConfig(cfg))) return;
-      renderPresetsUI();
-      showFanMsg(lastSnap?.fan_helper_ready ? t('msgCustomApplied') : t('msgCustomNeedHelper'));
-      setTimeout(refreshAll, 700);
-    }
-    function openPresetModal() {
-      lastFocusedBeforeModal = document.activeElement;
-      const ed = readEditorMode();
-      const desc = ed.mode === 'auto'
-        ? t('sumAuto')
-        : ed.mode === 'fixed'
-          ? t('sumFixed', { rpm: ed.fixed_rpm })
-          : t('sumSensor', { sensor: ed.sensor_name, s: ed.start_temp, m: ed.max_temp });
-      document.getElementById('presetSummary').textContent = desc;
-      document.getElementById('modalPresetName').value = '';
-      document.getElementById('presetModalErr').textContent = '';
-      document.getElementById('presetModal').classList.add('open');
-      setTimeout(() => document.getElementById('modalPresetName').focus(), 50);
-    }
-    async function confirmSavePreset() {
-      const name = document.getElementById('modalPresetName').value.trim();
-      if (!name) {
-        document.getElementById('presetModalErr').textContent = t('errProfileName');
-        return;
-      }
-      const ed = readEditorMode();
-      const id = 'p_' + Date.now();
-      cfg.presets.push({ id, name, ...ed, builtin: false });
-      cfg.active_preset_id = id;
-      closeModals();
-      if (!(await persistConfig(cfg))) return;
-      renderPresetsUI();
-      showFanMsg(t('msgProfileCreated', { name }));
-      setTimeout(refreshAll, 700);
-    }
-    async function setAutoSwitchMode(mode) {
-      cfg.auto_switch_mode = mode;
-      cfg.ai_auto_cool = mode === 'ai';
-      cfg.stress_auto_cool = mode === 'stress';
-      renderPresetsUI();
-      if (!(await persistConfig(cfg))) return;
-      refreshAll();
-    }
-    async function toggleThermalGuard(enabled) {
-      cfg.thermal_guard_enabled = enabled;
-      renderPresetsUI();
-      if (!(await persistConfig(cfg))) return;
-      refreshAll();
-    }
-    async function setThermalGuardMode(mode) {
-      cfg.thermal_guard_enabled = true;
-      cfg.thermal_guard_mode = mode;
-      renderPresetsUI();
-      if (!(await persistConfig(cfg))) return;
-      refreshAll();
-    }
-    async function persistFanAutomation() {
-      cfg.ai_cool_preset_id = document.getElementById('pAiCoolPreset').value || 'ai_cool';
-      if (!(await persistConfig(cfg))) return;
-      refreshAll();
+      if (text) fanMsgTimer = setTimeout(() => { el.textContent = ''; }, 4500);
     }
 
     // ---- PREFS & TUNING ----
@@ -1336,12 +1123,7 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const action = el.dataset.action;
   const arg = el.dataset.arg || '';
-  if (action === 'delete-preset') {
-    e.stopPropagation();
-    deletePreset(arg);
-  } else if (action === 'select-preset') {
-    selectPreset(arg);
-  } else if (action === 'close-app') {
+  if (action === 'close-app') {
     closeOneApp(arg);
   } else if (action === 'copy-ollama') {
     copyCmd('ollama run ' + arg);
@@ -1359,28 +1141,6 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-6"]'); if (el) el.addEventListener('click', function(event) { openTab('prefs'); }); }
     { const el = document.querySelector('[data-ev="ev-7"]'); if (el) el.addEventListener('click', function(event) { unloadOllama(); }); }
     { const el = document.querySelector('[data-ev="ev-8"]'); if (el) el.addEventListener('click', function(event) { openCleanModal(); }); }
-    { const el = document.querySelector('[data-ev="ev-9"]'); if (el) el.addEventListener('click', function(event) { openFanPermModal(); }); }
-    { const el = document.querySelector('[data-ev="ev-10"]'); if (el) el.addEventListener('click', function(event) { setEditorMode('fixed'); }); }
-    { const el = document.querySelector('[data-ev="ev-11"]'); if (el) el.addEventListener('click', function(event) { event.stopPropagation(); }); }
-    { const el = document.querySelector('[data-ev="ev-12"]'); if (el) el.addEventListener('change', function(event) { setEditorMode('fixed'); }); }
-    { const el = document.querySelector('[data-ev="ev-13"]'); if (el) el.addEventListener('input', function(event) { syncFixedFromSlider(); }); }
-    { const el = document.querySelector('[data-ev="ev-14"]'); if (el) el.addEventListener('input', function(event) { syncFixedFromNum(); }); }
-    { const el = document.querySelector('[data-ev="ev-15"]'); if (el) el.addEventListener('click', function(event) { setEditorMode('sensor'); }); }
-    { const el = document.querySelector('[data-ev="ev-16"]'); if (el) el.addEventListener('click', function(event) { event.stopPropagation(); }); }
-    { const el = document.querySelector('[data-ev="ev-17"]'); if (el) el.addEventListener('change', function(event) { setEditorMode('sensor'); }); }
-    { const el = document.querySelector('[data-ev="ev-18"]'); if (el) el.addEventListener('input', function(event) { updateEditorSummaries(); }); }
-    { const el = document.querySelector('[data-ev="ev-19"]'); if (el) el.addEventListener('input', function(event) { updateEditorSummaries(); }); }
-    { const el = document.querySelector('[data-ev="ev-20"]'); if (el) el.addEventListener('click', function(event) { applyCustomFanNow(); }); }
-    { const el = document.querySelector('[data-ev="ev-21"]'); if (el) el.addEventListener('click', function(event) { openPresetModal(); }); }
-    { const el = document.querySelector('[data-ev="ev-22"]'); if (el) el.addEventListener('click', function(event) { setAutoSwitchMode('off'); }); }
-    { const el = document.querySelector('[data-ev="ev-23"]'); if (el) el.addEventListener('click', function(event) { setAutoSwitchMode('ai'); }); }
-    { const el = document.querySelector('[data-ev="ev-24"]'); if (el) el.addEventListener('click', function(event) { setAutoSwitchMode('stress'); }); }
-    { const el = document.querySelector('[data-ev="ev-25"]'); if (el) el.addEventListener('change', function(event) { persistFanAutomation(); }); }
-    { const el = document.querySelector('[data-ev="ev-26"]'); if (el) el.addEventListener('change', function(event) { toggleThermalGuard(this.checked); }); }
-    { const el = document.querySelector('[data-ev="ev-27"]'); if (el) el.addEventListener('click', function(event) { setThermalGuardMode('soft'); }); }
-    { const el = document.querySelector('[data-ev="ev-28"]'); if (el) el.addEventListener('click', function(event) { setThermalGuardMode('balanced'); }); }
-    { const el = document.querySelector('[data-ev="ev-29"]'); if (el) el.addEventListener('click', function(event) { setThermalGuardMode('late'); }); }
-    { const el = document.querySelector('[data-ev="ev-30"]'); if (el) el.addEventListener('click', function(event) { resetFanDefaults(); }); }
     { const el = document.querySelector('[data-ev="ev-31"]'); if (el) el.addEventListener('click', function(event) { disableFanHelper(); }); }
     { const el = document.querySelector('[data-ev="ev-32"]'); if (el) el.addEventListener('click', function(event) { refreshAll(true); }); }
     { const el = document.querySelector('[data-ev="ev-33"]'); if (el) el.addEventListener('click', function(event) { saveTuning(true); }); }
@@ -1412,14 +1172,11 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-59"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
     { const el = document.querySelector('[data-ev="ev-60"]'); if (el) el.addEventListener('click', function(event) { confirmCleanMemory(); }); }
     { const el = document.querySelector('[data-ev="ev-61"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
-    { const el = document.querySelector('[data-ev="ev-62"]'); if (el) el.addEventListener('click', function(event) { confirmEnableFanHelper(); }); }
-    { const el = document.querySelector('[data-ev="ev-63"]'); if (el) el.addEventListener('keydown', function(event) { if(event.key==='Enter')confirmSavePreset(); }); }
-    { const el = document.querySelector('[data-ev="ev-64"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
-    { const el = document.querySelector('[data-ev="ev-65"]'); if (el) el.addEventListener('click', function(event) { confirmSavePreset(); }); }
-    { const el = document.querySelector('[data-ev="ev-66"]'); if (el) el.addEventListener('click', function(event) { disableFanHelper(); }); }
+    { const el = document.querySelector('[data-ev="ev-62"]'); if (el) el.addEventListener('click', function(event) { confirmRemoveLegacyHelper(); }); }
+    { const el = document.querySelector('[data-ev="ev-66"]'); if (el) el.addEventListener('click', function(event) { openRemoveHelperModal(); }); }
     { const el = document.querySelector('[data-ev="ev-67"]'); if (el) el.addEventListener('click', function(event) { restoreOllamaBackup(); }); }
-    { const el = document.querySelector('[data-ev="ev-68"]'); if (el) el.addEventListener('click', function(event) { openFanPermModal(); }); }
-    { const el = document.querySelector('[data-ev="ev-69"]'); if (el) el.addEventListener('change', function(event) { const b = document.getElementById('btnAllowHelper'); if (b) b.disabled = !this.checked; }); }
+    { const el = document.querySelector('[data-ev="ev-68"]'); if (el) el.addEventListener('click', function(event) { restoreLegacyFanAuto(); }); }
+    { const el = document.querySelector('[data-ev="ev-70"]'); if (el) el.addEventListener('click', function(event) { restoreLegacyFanAuto(); }); }
   }
 
   if (document.readyState === 'loading') {

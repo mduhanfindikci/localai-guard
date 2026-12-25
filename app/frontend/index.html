@@ -34,12 +34,13 @@
   <div class="content">
     <div id="legacyHelperStartupBanner" class="banner warn u-s13" role="alert">
       <div>
-        <strong data-i18n="legacyHelperWarnTitle">Eski Fan Yardımcısı Algılandı (Watchdog Güncellemesi Gerekli)</strong>
-        <div class="muted" data-i18n="legacyHelperWarnDesc">Sisteminizde eski sürüm bir exis-fan-helper kurulu. Çökme koruması (watchdog) ve 4750 izin sıkılaştırması için yardımcıyı güncelleyin veya kaldırın.</div>
+        <strong data-i18n="legacyHelperWarnTitle">Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Algılandı</strong>
+        <div class="muted" data-i18n="legacyHelperWarnDesc">Diskte eski setuid fan yardımcısı kurulu. EXIS güvenlik için bu ikiliyle devir yazmaz veya watchdog başlatmaz. Yalnızca fanları otomatiğe döndürebilir ve yardımcıyı kaldırabilirsiniz.</div>
+        <div class="muted" id="legacyHelperAuditMeta"></div>
       </div>
       <div class="u-s9">
-        <button class="btn primary" id="btnUpdateHelperGlobal" data-i18n="btnUpdateHelper" data-ev="ev-68">Güncelle...</button>
-        <button class="btn danger" id="btnRemoveHelperGlobal" data-i18n="btnRemoveHelper" data-ev="ev-66">Yardımcıyı Kaldır</button>
+        <button class="btn" id="btnRestoreLegacyAutoGlobal" data-i18n="btnRestoreAuto" data-ev="ev-68">Otomatiğe Döndür</button>
+        <button class="btn danger" id="btnRemoveHelperGlobal" data-i18n="btnRemoveHelper" data-ev="ev-66">Eski Yardımcıyı Kaldır...</button>
       </div>
     </div>
 
@@ -172,139 +173,51 @@
 
       <div id="fanHelperBanner" class="banner">
         <div>
-          <strong data-i18n="fanReadOnlyTitle">Fan Kontrolü Salt-Okunur Modda</strong>
-          <div class="muted" data-i18n="fanReadOnlyDesc">Devir ayarlamak için açık risk onayı ve tek seferlik yönetici izniyle yerel fan yardımcısı (4750 root:staff) kurulur; sonrasında şifre sormaz.</div>
+          <strong data-i18n="fanReadOnlyTitle">Fan Kontrolü Salt-Okunur Modda (Güvenlik Koruması)</strong>
+          <div class="muted" data-i18n="fanReadOnlyDesc">Eski setuid yardımcı kurulumu ve tüm devir yazma (set/watch) yolları güvenlik gereği tüm katmanlarda kapatılmıştır. Kalıcı çözüm olan Apple Developer ID imzalı SMAppService + XPC servisi hazır olana kadar canlı sıcaklık ve RPM izleme salt-okunur çalışır.</div>
         </div>
-        <button class="btn primary" id="btnEnableFan" data-i18n="btnEnableFan" data-ev="ev-9">Etkinleştir...</button>
+        <span class="badge b-norm" data-i18n="badgeReadOnly">Salt-Okunur</span>
+      </div>
+
+      <div id="fanLegacyBanner" class="banner warn u-s13" role="alert">
+        <div>
+          <strong data-i18n="legacyHelperWarnTitle">Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Algılandı</strong>
+          <div class="muted" id="fanLegacyAuditMeta"></div>
+        </div>
+        <div class="u-s9">
+          <button class="btn" id="btnRestoreLegacyAutoFan" data-i18n="btnRestoreAuto" data-ev="ev-70">Otomatiğe Döndür</button>
+          <button class="btn danger" id="btnRemoveHelper" data-i18n="btnRemoveHelper" data-ev="ev-31">Eski Yardımcıyı Kaldır...</button>
+        </div>
       </div>
 
       <div class="split">
         <div class="col">
           <div class="card">
             <div class="card-title">
-              <span data-i18n="fanEditorTitle">Özel Fan Ayarı (Manuel)</span>
+              <span data-i18n="fanEditorTitle">Fan İzleme (Salt-Okunur)</span>
               <div class="u-s14">
-                <span class="badge b-cool u-s13" id="customLiveBadge" data-i18n="badgeCustomActive">Özel Ayar Aktif</span>
-                <span class="muted" id="fanEditorRange">1000 — 4900 RPM</span>
+                <span class="badge b-norm" id="customLiveBadge" data-i18n="badgeReadOnly">Salt-Okunur</span>
+                <span class="muted" id="fanEditorRange">--</span>
               </div>
             </div>
 
-            <div class="acc-item open" id="accFixed">
-              <div class="acc-head" data-ev="ev-10">
-                <label data-ev="ev-11" class="u-s15">
-                  <input type="radio" name="fanMode" value="fixed" id="fmFixed" data-ev="ev-12" />
-                  <span data-i18n-html="fanModeFixedHtml"><strong>Sabit devir değeri</strong></span>
-                </label>
-                <div class="acc-right">
-                  <span class="muted" id="fixedSummary">1500 RPM</span>
-                  <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-                </div>
-              </div>
-              <div class="acc-body">
-                <div class="row u-s16">
-                  <input type="range" id="fixedRpmSlider" min="1000" max="4900" step="100" value="2400" aria-label="Fixed RPM Slider" data-ev="ev-13" />
-                  <div class="u-s17">
-                    <input type="number" id="fixedRpmNum" min="1000" max="4900" step="100" value="2400" aria-label="Fixed RPM" data-ev="ev-14" class="u-s18" />
-                    <span class="muted">RPM</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="acc-item" id="accSensor">
-              <div class="acc-head" data-ev="ev-15">
-                <label data-ev="ev-16" class="u-s15">
-                  <input type="radio" name="fanMode" value="sensor" id="fmSensor" data-ev="ev-17" />
-                  <span data-i18n-html="fanModeSensorHtml"><strong>Sensör-bazlı değer</strong></span>
-                </label>
-                <div class="acc-right">
-                  <span class="muted" id="sensorSummary">52–78°C</span>
-                  <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-                </div>
-              </div>
-              <div class="acc-body">
-                <div class="u-s19">
-                  <div class="row u-s20">
-                    <span class="muted" data-i18n="lblTrackSensor">Takip edilecek sensör:</span>
-                    <select id="sensorTargetSelect" class="u-s21"></select>
-                  </div>
-                  <div class="row u-s20">
-                    <span class="muted" data-i18n="lblStartTemp">Hızlanmaya başlama (°C):</span>
-                    <input type="number" id="sensorStartTemp" min="35" max="75" value="52" data-ev="ev-18" class="u-s22" />
-                  </div>
-                  <div class="row u-s20">
-                    <span class="muted" data-i18n="lblMaxTemp">Maksimum hız sıcaklığı (°C):</span>
-                    <input type="number" id="sensorMaxTemp" min="55" max="87" value="78" data-ev="ev-19" class="u-s22" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="u-s23">
-              <button class="btn primary" data-i18n="btnApply" data-ev="ev-20">Uygula</button>
-              <button class="btn" data-i18n="btnSaveAsProfile" data-ev="ev-21">Profil Olarak Kaydet...</button>
+            <div class="muted u-s28" data-i18n-html="fanReadOnlyDetailsHtml">
+              • Canlı fan devri ve tüm AppleSMC / IOKit sıcaklık sensörleri yönetici izni olmadan okunur.<br/>
+              • Manuel RPM ayarı ve özel eğri yazma, Apple Developer ID imzalı <strong>SMAppService + XPC</strong> mimarisiyle (Team ID &amp; Bundle ID doğrulamalı) yeniden açılacaktır.
             </div>
             <div class="muted u-s10" id="fanMsg" role="status" aria-live="polite"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-title">
-              <span data-i18n="autoCoolTitle">Otomatik Geçiş & Termal Koruma</span>
-              <span class="badge b-off" id="aiBoostBadge">Pasif</span>
-            </div>
-
-            <div>
-              <div class="row u-s20">
-                <strong data-i18n="lblAutoRule">Otomatik Geçiş Kuralı</strong>
-                <span class="muted" data-i18n="lblSingleChoice">Tek seçim</span>
-              </div>
-              <div class="seg-group" role="radiogroup" aria-label="Auto Switch Mode">
-                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-autoswitch="off" data-i18n="optAsOff" data-ev="ev-22">Kapalı</button>
-                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-autoswitch="ai" data-i18n="optAsAi" data-ev="ev-23">Yerel AI Yükü</button>
-                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-autoswitch="stress" data-i18n="optAsStress" data-ev="ev-24">Ağır Sistem Yükü</button>
-              </div>
-              <div class="row u-s24" id="autoPresetRow">
-                <span class="muted" data-i18n="autoCoolProfileLbl">Tetiklendiğinde kullanılacak profil:</span>
-                <select id="pAiCoolPreset" data-ev="ev-25"></select>
-              </div>
-            </div>
-
-            <div class="u-s25">
-              <div class="row u-s20">
-                <label class="u-s26">
-                  <input type="checkbox" id="pThermalGuardEnabled" data-ev="ev-26" />
-                  <strong data-i18n="lblThermalGuard">Termal Koruma Modu</strong>
-                </label>
-                <span class="muted" id="thermalGuardFloorLbl" data-i18n="lblGuardFloor">Denge: 2000 RPM</span>
-              </div>
-              <div class="seg-group" id="thermalGuardSeg" role="radiogroup" aria-label="Thermal Guard Mode">
-                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-tguard="soft" data-i18n="optTgSoft" data-ev="ev-27">Yumuşak (95°C)</button>
-                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-tguard="balanced" data-i18n="optTgBalanced" data-ev="ev-28">Dengeli (90°C)</button>
-                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-tguard="late" data-i18n="optTgLate" data-ev="ev-29">Geç (98°C)</button>
-              </div>
-              <div class="muted u-s27" id="thermalGuardDesc"></div>
-            </div>
           </div>
         </div>
 
         <div class="col">
-          <div class="card u-s11">
-            <div class="card-title">
-              <span data-i18n="fanProfilesTitle">Fan Profilleri</span>
-              <button class="btn btn-sm" data-i18n="btnResetDefaults" data-ev="ev-30">Varsayılana Sıfırla</button>
-            </div>
-            <div id="presetList"></div>
-          </div>
-
           <div class="card">
             <div class="card-title">
               <span data-i18n="hwSafetyTitle">Donanım Güvenliği</span>
-              <button class="btn danger btn-sm u-s13" id="btnRemoveHelper" data-i18n="btnRemoveHelper" data-ev="ev-31">Yardımcıyı Kaldır</button>
             </div>
             <div class="muted u-s28" data-i18n-html="hwSafetyHtml">
-              • Donanım minimum devrinin altına inilemez.<br/>
-              • Seçili eşikte kademeli artış ve <strong>2000 RPM</strong> denge tabanı; <strong>100°C</strong> acil sınır kilitlidir.<br/>
-              • Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.
+              • EXIS şu an hiçbir AppleSMC fan yazma (<code>set</code> / <code>watch</code>) komutu çalıştırmaz.<br/>
+              • Diskte eski bir <code>setuid</code> yardımcı (<code>4750</code> / <code>4755</code>) algılanırsa yalnızca <strong>Otomatiğe Döndür</strong> ve onaylı <strong>Eski Yardımcıyı Kaldır</strong> eylemleri sunulur.<br/>
+              • Kalıcı mimari tasarımı: <code>docs/SECURITY_DAEMON_RFC.md</code> (SMAppService + XPC).
             </div>
           </div>
         </div>
@@ -536,42 +449,15 @@
     </div>
   </div>
 
-  <!-- MODAL 2: HIG TRANSPARENT FAN HELPER PERMISSION -->
-  <div id="fanPermModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="fanPermTitle">
+  <!-- MODAL 2: EXPLICIT LEGACY HELPER REMOVAL CONFIRMATION -->
+  <div id="removeHelperModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="removeHelperTitle">
     <div class="modal">
-      <h3 id="fanPermTitle" data-i18n="fanPermTitle">Fan Kontrolü Yetki Bilgilendirmesi</h3>
-      <p data-i18n="fanPermDesc">macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:</p>
-      <div class="modal-box u-s37" data-i18n-html="fanPermDetailsHtml">
-        <div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div>
-        <div><strong>Kapsam:</strong> Sadece <code>auto</code>, <code>auto-all</code>, <code>set &lt;fan&gt; &lt;rpm&gt;</code> ve <code>watch</code> komutlarını kabul eder; ağ erişimi yoktur.</div>
-        <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code>, dosya <code>root:staff (4750)</code> ile kilitlenir; donanım RPM sınırları, 100°C acil koruma, çökme watchdog'u ve çıkışta Otomatik moda dönüş zorunludur.</div>
-        <div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>
-      </div>
-      <label class="u-s15">
-        <input type="checkbox" id="fanRiskAck" data-ev="ev-69" />
-        <span class="muted" data-i18n="fanRiskAckLbl">AppleSMC fan kontrolünün düşük seviyeli donanım kayıtlarına yazdığını ve riskin bana ait olduğunu onaylıyorum (TERMS.md).</span>
-      </label>
+      <h3 id="removeHelperTitle" data-i18n="removeHelperTitle">Eski Fan Yardımcısını Kaldır</h3>
+      <p data-i18n="removeHelperDesc">Doğrulanmış sabit yoldaki eski setuid yardımcısı kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.</p>
+      <div class="modal-box u-s37" id="removeHelperDetails"></div>
       <div class="modal-actions">
-        <button class="btn" data-i18n="btnDismiss" data-ev="ev-61">Vazgeç</button>
-        <button class="btn primary" id="btnAllowHelper" disabled data-i18n="btnAllowHelper" data-ev="ev-62">Anladım, İzin Ver</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 3: CREATE NEW FAN PROFILE -->
-  <div id="presetModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="presetModalTitle">
-    <div class="modal">
-      <h3 id="presetModalTitle" data-i18n="presetModalTitle">Yeni Fan Profili Oluştur</h3>
-      <p data-i18n="presetModalDesc">Soldaki güncel fan ayarını istediğin zaman tek tıkla kullanabileceğin bir profil olarak kaydet.</p>
-      <div class="modal-box u-s38" id="presetSummary"></div>
-      <div class="u-s39">
-        <label class="muted u-s40" for="modalPresetName" data-i18n="lblProfileName">Profil Adı</label>
-        <input type="text" id="modalPresetName" data-i18n-placeholder="phProfileName" placeholder="Örn. Gece AI, Ağır Render, Sessiz Çalışma" data-ev="ev-63" class="u-s41" />
-      </div>
-      <div class="muted u-s42" id="presetModalErr" role="alert" aria-live="polite"></div>
-      <div class="modal-actions">
-        <button class="btn" data-i18n="btnCancel" data-ev="ev-64">İptal</button>
-        <button class="btn primary" data-i18n="btnCreateActivate" data-ev="ev-65">Oluştur ve Etkinleştir</button>
+        <button class="btn" data-i18n="btnCancel" data-ev="ev-61">İptal</button>
+        <button class="btn danger" id="btnConfirmRemoveHelper" data-i18n="btnConfirmRemoveHelper" data-ev="ev-62">Onayla ve Kaldır</button>
       </div>
     </div>
   </div>

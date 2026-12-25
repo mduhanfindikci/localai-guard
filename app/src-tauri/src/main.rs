@@ -23,7 +23,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, System};
@@ -38,16 +38,12 @@ struct AppState {
     safety_override: AtomicBool,
     ai_boost_active: AtomicBool,
     thermal_phase: AtomicU8,
-    ai_active: Arc<AtomicBool>,
-    thermal_guard: Mutex<ThermalGuardState>,
 }
 
 // ==================== MAIN ====================
 
 fn main() {
     let initial_cfg = AppConfig::load();
-    let shared_ai_active = Arc::new(AtomicBool::new(false));
-    let state_ai_active = Arc::clone(&shared_ai_active);
 
     tauri::Builder::default()
         .manage(AppState {
@@ -55,8 +51,6 @@ fn main() {
             safety_override: AtomicBool::new(false),
             ai_boost_active: AtomicBool::new(false),
             thermal_phase: AtomicU8::new(ThermalPhase::Normal.to_u8()),
-            ai_active: state_ai_active,
-            thermal_guard: Mutex::new(ThermalGuardState::default()),
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
@@ -64,6 +58,7 @@ fn main() {
             get_app_version,
             save_config,
             install_fan_helper,
+            restore_legacy_fan_auto,
             uninstall_fan_helper,
             set_launch_at_login,
             unload_ollama,
@@ -103,35 +98,13 @@ fn main() {
                 None::<&str>,
             )?;
             let sep1 = PredefinedMenuItem::separator(app)?;
-            let fan_auto = MenuItem::with_id(
+            let fan_status_i = MenuItem::with_id(
                 app,
-                "fan_auto",
+                "fan_tab",
                 if is_en {
-                    "Fan: Automatic (macOS)"
+                    "Fan & Sensors (Read-Only)..."
                 } else {
-                    "Fan: Otomatik (macOS)"
-                },
-                true,
-                None::<&str>,
-            )?;
-            let fan_ai = MenuItem::with_id(
-                app,
-                "fan_ai",
-                if is_en {
-                    "Fan: Balanced Curve"
-                } else {
-                    "Fan: Dengeli Eğri"
-                },
-                true,
-                None::<&str>,
-            )?;
-            let fan_max = MenuItem::with_id(
-                app,
-                "fan_max",
-                if is_en {
-                    "Fan: Full Blast"
-                } else {
-                    "Fan: Tam Patlama"
+                    "Fan ve Sensörler (Salt-Okunur)..."
                 },
                 true,
                 None::<&str>,
@@ -194,8 +167,17 @@ fn main() {
             let tray_menu = Menu::with_items(
                 app,
                 &[
-                    &show_i, &sep1, &fan_auto, &fan_ai, &fan_max, &sep2, &clean_i, &unload_i,
-                    &sep3, &prefs_i, &act_i, &sep4, &quit_i,
+                    &show_i,
+                    &sep1,
+                    &fan_status_i,
+                    &sep2,
+                    &clean_i,
+                    &unload_i,
+                    &sep3,
+                    &prefs_i,
+                    &act_i,
+                    &sep4,
+                    &quit_i,
                 ],
             )?;
 
@@ -206,85 +188,50 @@ fn main() {
                 .title("")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| {
-                    let set_preset = |pid: &str| {
-                        let state = app.state::<AppState>();
-                        let cfg = {
-                            let mut g = state.config.lock().unwrap_or_else(|e| e.into_inner());
-                            let mut next = g.clone();
-                            next.active_preset_id = pid.to_string();
-                            if let Err(err) = next.save() {
-                                eprintln!("EXIS tray config save failed: {err}");
-                            } else {
-                                *g = next;
-                            }
-                            g.clone()
-                        };
-                        let handle = app.clone();
-                        thread::spawn(move || {
-                            let (s, f) = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
-                            let st = handle.state::<AppState>();
-                            let has_ai = st.ai_active.load(Ordering::Relaxed);
-                            let (safety, boost, phase) = {
-                                let mut guard =
-                                    st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
-                                let (safety, boost) =
-                                    apply_fan_preset_tick(&cfg, &s, &f, has_ai, false, &mut guard);
-                                (safety, boost, guard.phase)
-                            };
-                            st.safety_override.store(safety, Ordering::Relaxed);
-                            st.ai_boost_active.store(boost, Ordering::Relaxed);
-                            st.thermal_phase.store(phase.to_u8(), Ordering::Relaxed);
-                        });
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
                         if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.emit("force-refresh", ());
-                        }
-                    };
-                    match event.id.as_ref() {
-                        "show" => {
-                            if let Some(win) = app.get_webview_window("main") {
-                                if win.is_visible().unwrap_or(false) {
-                                    let _ = win.hide();
-                                } else {
-                                    let _ = win.show();
-                                    let _ = win.set_focus();
-                                }
-                            }
-                        }
-                        "fan_auto" => set_preset("auto"),
-                        "fan_ai" => set_preset("ai_cool"),
-                        "fan_max" => set_preset("max"),
-                        "clean" => {
-                            if let Some(win) = app.get_webview_window("main") {
+                            if win.is_visible().unwrap_or(false) {
+                                let _ = win.hide();
+                            } else {
                                 let _ = win.show();
                                 let _ = win.set_focus();
-                                let _ = win.emit("open-clean-modal", ());
                             }
                         }
-                        "unload" => {
-                            thread::spawn(|| {
-                                let _ = unload_ollama_impl();
-                            });
-                        }
-                        "prefs" => {
-                            if let Some(win) = app.get_webview_window("main") {
-                                let _ = win.show();
-                                let _ = win.set_focus();
-                                let _ = win.emit("open-tab", "prefs");
-                            }
-                        }
-                        "activity" => {
-                            open_activity_monitor();
-                        }
-                        "quit" => {
-                            let handle = app.clone();
-                            thread::spawn(move || {
-                                let _ = apply_fan_auto_all();
-                                handle.exit(0);
-                            });
-                        }
-                        _ => {}
                     }
+                    "fan_tab" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                            let _ = win.emit("open-tab", "fan");
+                        }
+                    }
+                    "clean" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                            let _ = win.emit("open-clean-modal", ());
+                        }
+                    }
+                    "unload" => {
+                        thread::spawn(|| {
+                            let _ = unload_ollama_impl();
+                        });
+                    }
+                    "prefs" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                            let _ = win.emit("open-tab", "prefs");
+                        }
+                    }
+                    "activity" => {
+                        open_activity_monitor();
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -316,47 +263,13 @@ fn main() {
                 });
             }
 
-            // Independent Thermal Safety Controller (1s monotonic) decoupled from UI refresh & AI network I/O
-            let shared_high_stress = Arc::new(AtomicBool::new(false));
-
-            let thermal_handle = app.handle().clone();
-            let thermal_ai_flag = Arc::clone(&shared_ai_active);
-            let thermal_stress_flag = Arc::clone(&shared_high_stress);
+            // Independent Read-Only Hardware Telemetry Poller (1s monotonic)
+            // Fan writes remain strictly disabled until signed SMAppService + XPC ships.
             thread::spawn(move || {
                 let interval = Duration::from_secs(1);
                 loop {
                     let tick_start = Instant::now();
-                    let cfg = thermal_handle
-                        .state::<AppState>()
-                        .config
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clone();
-                    let (sensors, fans) = mac_hw::refresh_and_cache_hw();
-                    let has_active_ai = thermal_ai_flag.load(Ordering::Relaxed);
-                    let high_stress = thermal_stress_flag.load(Ordering::Relaxed);
-
-                    let (safety, boost, phase) = {
-                        let st = thermal_handle.state::<AppState>();
-                        let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
-                        let (safety, boost) = apply_fan_preset_tick(
-                            &cfg,
-                            &sensors,
-                            &fans,
-                            has_active_ai,
-                            high_stress,
-                            &mut guard,
-                        );
-                        (safety, boost, guard.phase)
-                    };
-                    {
-                        let st = thermal_handle.state::<AppState>();
-                        st.safety_override.store(safety, Ordering::Relaxed);
-                        st.ai_boost_active.store(boost, Ordering::Relaxed);
-                        st.thermal_phase.store(phase.to_u8(), Ordering::Relaxed);
-                    }
-                    send_fan_watchdog_heartbeat();
-
+                    let _ = mac_hw::refresh_and_cache_hw();
                     let remaining = interval.saturating_sub(tick_start.elapsed());
                     thread::sleep(if remaining.is_zero() {
                         Duration::from_millis(50)
@@ -368,7 +281,6 @@ fn main() {
 
             // Background System / AI Telemetry & Menu Bar Tray Updater
             let handle = app.handle().clone();
-            let tray_ai_flag = Arc::clone(&shared_ai_active);
             thread::spawn(move || {
                 let mut sys = System::new().ok();
                 let mut last_title: Option<String> = None;
@@ -382,32 +294,24 @@ fn main() {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .clone();
-                    let (ram_pct, high_stress) = if let Some(s) = sys.as_mut() {
+                    let ram_pct = if let Some(s) = sys.as_mut() {
                         s.refresh_memory();
-                        s.refresh_cpu_usage();
                         let total = s.total_memory();
                         let used = s.used_memory();
-                        let pct = if total > 0 {
+                        if total > 0 {
                             (used as f64 / total as f64) * 100.0
                         } else {
                             0.0
-                        };
-                        (pct, s.global_cpu_usage() >= 75.0)
+                        }
                     } else {
-                        (0.0, false)
+                        0.0
                     };
-                    shared_high_stress.store(high_stress, Ordering::Relaxed);
 
-                    let need_ai_probe = cfg.bar_show_ai || cfg.auto_switch_mode == "ai";
-                    let (loaded_count, lm_active, other_ai_port) = if need_ai_probe {
+                    let (loaded_count, lm_active, _) = if cfg.bar_show_ai {
                         probe_active_ai_summary()
                     } else {
                         (0, false, false)
                     };
-                    tray_ai_flag.store(
-                        loaded_count > 0 || lm_active || other_ai_port,
-                        Ordering::Relaxed,
-                    );
 
                     // Reuse <2s fresh hardware reading from the 1s thermal thread (zero extra SMC/IOHID IPC)
                     let (sensors, fans) = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
@@ -446,7 +350,7 @@ fn main() {
             |app| {
                 app.run(|_app_handle, event| {
                     if matches!(event, tauri::RunEvent::Exit) {
-                        apply_fan_auto_all();
+                        // Read-only mode never writes manual fan speeds; never invoke legacy setuid helper unprompted on exit.
                     }
                 });
             },
@@ -1018,6 +922,7 @@ mod tests {
             "get_snapshot",
             "save_config",
             "install_fan_helper",
+            "restore_legacy_fan_auto",
             "uninstall_fan_helper",
             "set_launch_at_login",
             "unload_ollama",
@@ -1068,46 +973,68 @@ mod tests {
     }
 
     #[test]
-    fn install_fan_helper_enforces_4750_and_signature_verification() {
-        let cmds =
-            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"))
-                .expect("failed to read commands.rs");
-        for line in cmds.lines() {
-            let code = line.split("//").next().unwrap_or("");
+    fn install_fan_helper_is_disabled_fail_closed_across_all_layers() {
+        let install_err = install_fan_helper_impl().expect_err("install must fail closed");
+        assert_eq!(install_err.code, "FAN_HELPER_INSTALL_DISABLED");
+
+        let uninstall_err = uninstall_fan_helper_impl(false)
+            .expect_err("uninstall without explicit confirmation must fail closed");
+        assert_eq!(uninstall_err.code, "UNINSTALL_CONFIRMATION_REQUIRED");
+
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for rel in ["commands.rs", "thermal.rs", "main.rs"] {
+            let content = fs::read_to_string(src_dir.join(rel)).expect("read src file");
+            let prod = content
+                .split("#[cfg(test)]\nmod tests")
+                .next()
+                .unwrap_or("");
+            for (idx, line) in prod.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or("");
+                assert!(
+                    !code.contains("chmod 4")
+                        && !code.contains("\"set\"")
+                        && !code.contains("\"watch\""),
+                    "forbidden legacy setuid install or set/watch write path in {}:{}: {}",
+                    rel,
+                    idx + 1,
+                    line.trim()
+                );
+                if rel != "thermal.rs" {
+                    assert!(
+                        !code.contains("4750") && !code.contains("4755"),
+                        "non-audit module must not reference setuid modes in {}:{}: {}",
+                        rel,
+                        idx + 1,
+                        line.trim()
+                    );
+                }
+            }
+        }
+
+        let app_js =
+            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/app.js"))
+                .expect("failed to read app.js");
+        assert!(
+            !app_js.contains("invoke('install_fan_helper')"),
+            "frontend must not invoke legacy install_fan_helper"
+        );
+        assert!(
+            app_js.contains("invoke('restore_legacy_fan_auto')")
+                && app_js.contains("invoke('uninstall_fan_helper', { confirmed: true })"),
+            "frontend must expose only explicit Auto restore and confirmed legacy helper removal"
+        );
+
+        let build_sh =
+            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build-exis.sh"))
+                .expect("failed to read build-exis.sh");
+        for line in build_sh.lines() {
+            let code = line.split('#').next().unwrap_or("");
             assert!(
-                !code.contains("4755"),
-                "commands.rs must not install world-executable 4755 helper: {}",
+                !code.contains("exis-fan-helper"),
+                "build-exis.sh must not bundle legacy exis-fan-helper into EXIS.app: {}",
                 line.trim()
             );
         }
-        assert!(
-            cmds.contains("root:staff") && cmds.contains("4750"),
-            "commands.rs must restrict fan helper to root:staff with mode 4750"
-        );
-        assert!(
-            cmds.contains("/usr/bin/codesign")
-                && cmds.contains("--verify")
-                && cmds.contains("--strict"),
-            "commands.rs must run strict codesign verification on bundled helper before elevation"
-        );
-        assert!(
-            cmds.contains("is_symlink()"),
-            "commands.rs must reject symlinked helper candidates"
-        );
-
-        let index_html = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/index.html"),
-        )
-        .expect("failed to read index.html");
-        assert!(
-            index_html.contains("id=\"fanRiskAck\"")
-                && !index_html.contains("id=\"fanRiskAck\" checked"),
-            "fan helper install modal must require explicit unchecked risk acknowledgment"
-        );
-        assert!(
-            index_html.contains("id=\"btnAllowHelper\" disabled"),
-            "fan helper install button must be disabled until risk checkbox is checked"
-        );
     }
 
     #[test]
@@ -1289,35 +1216,91 @@ mod tests {
     }
 
     #[test]
-    fn fan_helper_arg_allowlist_and_uninstall_auto_restore() {
-        // Explicit allowlist for run_fan_helper
+    fn legacy_helper_audit_and_recovery_allowlist() {
+        // Explicit recovery-only allowlist for run_fan_helper
         assert!(is_fan_helper_arg_allowed(&["auto-all"]));
         assert!(is_fan_helper_arg_allowed(&["auto", "0"]));
         assert!(is_fan_helper_arg_allowed(&["auto", "3"]));
-        assert!(is_fan_helper_arg_allowed(&["set", "0", "800"]));
-        assert!(is_fan_helper_arg_allowed(&["set", "3", "10000"]));
 
-        // Out-of-bounds, watchdog, and arbitrary arguments must be rejected fail-closed
+        // ALL set, watch, out-of-bounds, and arbitrary arguments must fail closed
         assert!(!is_fan_helper_arg_allowed(&["auto", "4"]));
-        assert!(!is_fan_helper_arg_allowed(&["set", "4", "2000"]));
-        assert!(!is_fan_helper_arg_allowed(&["set", "0", "799"]));
-        assert!(!is_fan_helper_arg_allowed(&["set", "0", "10001"]));
-        assert!(!is_fan_helper_arg_allowed(&["set", "0", "abc"]));
+        assert!(!is_fan_helper_arg_allowed(&["set", "0", "800"]));
+        assert!(!is_fan_helper_arg_allowed(&["set", "0", "2000"]));
+        assert!(!is_fan_helper_arg_allowed(&["set", "3", "10000"]));
         assert!(!is_fan_helper_arg_allowed(&["watch", "1234", "10000"]));
         assert!(!is_fan_helper_arg_allowed(&["--help"]));
         assert!(!is_fan_helper_arg_allowed(&[]));
 
-        // Runtime gate rejects disallowed args before ever touching the helper
+        // Runtime gate rejects set/watch before ever touching disk
+        assert!(!run_fan_helper(&["set", "0", "2000"]));
         assert!(!run_fan_helper(&["watch", "1234", "10000"]));
-        assert!(!run_fan_helper(&["set", "0", "100"]));
         assert!(!run_fan_helper(&[]));
 
-        // Uninstall path must preserve restoring fans to macOS Automatic first
+        // Permission & symlink classifier covers 4750, 4755, tampered symlinks, and unsafe perms
+        assert_eq!(
+            classify_legacy_helper_meta(false, true, Some(0), Some(0o4750), true),
+            (true, true, "legacy_setuid_4750")
+        );
+        assert_eq!(
+            classify_legacy_helper_meta(false, true, Some(0), Some(0o4755), true),
+            (true, true, "legacy_setuid_4755")
+        );
+        assert_eq!(
+            classify_legacy_helper_meta(false, true, Some(0), Some(0o4751), true),
+            (true, true, "legacy_setuid_other")
+        );
+        assert_eq!(
+            classify_legacy_helper_meta(true, false, Some(0), Some(0o4750), true),
+            (false, false, "symlink_tampered")
+        );
+        assert_eq!(
+            classify_legacy_helper_meta(false, true, Some(501), Some(0o4750), true),
+            (true, false, "unsafe_permissions")
+        );
+        assert_eq!(
+            classify_legacy_helper_meta(false, true, Some(0), Some(0o4777), true),
+            (true, false, "unsafe_permissions")
+        );
+        assert_eq!(
+            classify_legacy_helper_meta(false, true, Some(0), Some(0o4750), false),
+            (true, false, "unsafe_permissions")
+        );
+
+        // Real filesystem audit on temp directory (missing, non-root file, symlink)
+        let dir = std::env::temp_dir().join(format!("exis-audit-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp audit dir");
+        let missing = dir.join("missing-helper");
+        let missing_audit = audit_legacy_fan_helper_at(&missing);
+        assert!(!missing_audit.present);
+        assert_eq!(missing_audit.status_code, "none");
+
+        let regular = dir.join("user-helper");
+        fs::write(&regular, b"stub").expect("write stub");
+        let regular_audit = audit_legacy_fan_helper_at(&regular);
+        assert!(regular_audit.present);
+        assert!(!regular_audit.is_symlink);
+        assert!(!regular_audit.can_restore_auto);
+        assert_eq!(regular_audit.status_code, "unsafe_permissions");
+
+        #[cfg(unix)]
+        {
+            let link = dir.join("symlink-helper");
+            std::os::unix::fs::symlink(&regular, &link).expect("create symlink");
+            let link_audit = audit_legacy_fan_helper_at(&link);
+            assert!(link_audit.present);
+            assert!(link_audit.is_symlink);
+            assert!(!link_audit.can_restore_auto);
+            assert_eq!(link_audit.status_code, "symlink_tampered");
+        }
+        let _ = fs::remove_dir_all(&dir);
+
+        // Uninstall path must still restore fans to Automatic before removing a safe legacy binary
         let cmds_rs =
             fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"))
                 .expect("failed to read commands.rs");
         assert!(
-            cmds_rs.contains("is_fan_helper_ready() && !apply_fan_auto_all()"),
+            cmds_rs.contains("if !apply_fan_auto_all()"),
             "uninstall_fan_helper_impl must restore fans to Automatic before removal"
         );
     }
