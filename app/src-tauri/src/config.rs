@@ -162,19 +162,15 @@ pub(crate) fn detect_system_lang() -> String {
 
 impl AppConfig {
     pub(crate) fn path() -> PathBuf {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        PathBuf::from(home)
-            .join(".config")
-            .join("exis")
-            .join("config.json")
+        exis_macos::ExisPaths::current()
+            .map(|p| p.config_file)
+            .unwrap_or_else(|| PathBuf::from(".config/exis/config.json"))
     }
 
     pub(crate) fn legacy_path() -> PathBuf {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        PathBuf::from(home)
-            .join(".config")
-            .join("localai-guard")
-            .join("config.json")
+        exis_macos::ExisPaths::current()
+            .map(|p| p.legacy_config_file)
+            .unwrap_or_else(|| PathBuf::from(".config/localai-guard/config.json"))
     }
 
     pub(crate) fn load() -> Self {

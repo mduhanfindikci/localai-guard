@@ -70,7 +70,8 @@ const { invoke } = window.__TAURI__.core;
         sysHidden: 'Sistem gizli', sysAll: 'Tümü', btnQuit: 'Kapat',
         noEngines: 'Aktif yerel AI motoru algılanmadı (Ollama, LM Studio, MLX, llama.cpp, ComfyUI).',
         pressureNormal: 'Normal', pressureWarn: 'Uyarı', pressureCrit: 'Kritik', pressureUnknown: 'Bilinmiyor', msgSaveErr: 'Ayarlar kaydedilemedi',
-        tempNa: 'Okunamadı', tempCool: 'Serin', tempNormal: 'Normal', tempWarm: 'Sıcak', tempHot: 'Soğut!',
+        metricUnavailable: 'Okunamıyor', metricUnsupported: 'Desteklenmiyor',
+        tempNa: 'Okunamıyor', tempCool: 'Serin', tempNormal: 'Normal', tempWarm: 'Sıcak', tempHot: 'Soğut!',
         fitTitle: 'Genel Boyut Rehberi (Q4)', installedTitle: 'Kurulu Ollama Modelleri', btnRefresh: 'Yenile',
         catalogTitle: 'Popüler Yerel AI Modelleri (Bu Mac\'e Uygunluk)', availLbl: 'Kullanılabilir',
         fitOk: 'Rahat', fitSwap: 'Swap Riski', fitLow: 'Yetersiz', btnCmd: 'Komut',
@@ -186,7 +187,8 @@ const { invoke } = window.__TAURI__.core;
         sysHidden: 'System hidden', sysAll: 'All', btnQuit: 'Quit',
         noEngines: 'No active local AI engine detected (Ollama, LM Studio, MLX, llama.cpp, ComfyUI).',
         pressureNormal: 'Normal', pressureWarn: 'Warning', pressureCrit: 'Critical', pressureUnknown: 'Unknown', msgSaveErr: 'Failed to save settings',
-        tempNa: 'N/A', tempCool: 'Cool', tempNormal: 'Normal', tempWarm: 'Warm', tempHot: 'Cool Down!',
+        metricUnavailable: 'Unavailable', metricUnsupported: 'Unsupported',
+        tempNa: 'Unavailable', tempCool: 'Cool', tempNormal: 'Normal', tempWarm: 'Warm', tempHot: 'Cool Down!',
         fitTitle: 'Universal Size Guide (Q4)', installedTitle: 'Installed Ollama Models', btnRefresh: 'Refresh',
         catalogTitle: 'Popular Local AI Models (Fit for This Mac)', availLbl: 'Available',
         fitOk: 'Fits', fitSwap: 'Swap Risk', fitLow: 'Low RAM', btnCmd: 'Copy Cmd',
@@ -499,6 +501,35 @@ const { invoke } = window.__TAURI__.core;
       if (modeBadge) modeBadge.textContent = t('badgeReadOnly');
     }
 
+    function metricValue(m) {
+      return (m && typeof m === 'object' && m.state === 'value') ? m.value : null;
+    }
+
+    function fmtMetric(m, formatter) {
+      if (!m || typeof m !== 'object') return t('metricUnavailable');
+      if (m.state === 'value') return formatter(m.value);
+      if (m.state === 'unsupported') return t('metricUnsupported');
+      return t('metricUnavailable');
+    }
+
+    function fmtFanRpm(f) {
+      if (f && typeof f.current_rpm === 'object') {
+        return fmtMetric(f.current_rpm, v => `${v} RPM`);
+      }
+      return (typeof f?.current_rpm === 'number') ? `${f.current_rpm} RPM` : t('metricUnavailable');
+    }
+
+    function fmtFanRange(f) {
+      const lo = (f && typeof f.min_rpm === 'object') ? fmtMetric(f.min_rpm, v => `${v}`) : (f?.min_rpm ?? t('metricUnavailable'));
+      const hi = (f && typeof f.max_rpm === 'object') ? fmtMetric(f.max_rpm, v => `${v}`) : (f?.max_rpm ?? t('metricUnavailable'));
+      return `${lo} — ${hi} RPM`;
+    }
+
+    function sensorVal(sn) {
+      if (sn && typeof sn.temp_c === 'object') return metricValue(sn.temp_c);
+      return (typeof sn?.temp_c === 'number') ? sn.temp_c : null;
+    }
+
     function buildDetailedReport(s) {
       const openPorts = s.ports.filter(p => p.open).map(p => `${p.name} (:${p.port}, ${p.latency_ms}ms)`).join(', ') || t('repNone');
       const enginesStr = s.engines.length ? s.engines.map(e => `${e.name} [${e.detail}]`).join(' | ') : t('repNoEngines');
@@ -506,16 +537,23 @@ const { invoke } = window.__TAURI__.core;
         ? s.ollama_loaded.map(m => `${m.name} (RAM: ${fmtBytes(m.size)}, VRAM: ${fmtBytes(m.size_vram)})`).join(', ')
         : t('repNoModels');
       const fanStr = s.fans.length
-        ? s.fans.map(f => `${f.name}: ${f.current_rpm} RPM (${f.min_rpm}-${f.max_rpm})`).join(', ')
-        : t('repFanless');
+        ? s.fans.map(f => `${f.name}: ${fmtFanRpm(f)} (${fmtFanRange(f)})`).join(', ')
+        : `${t('repFanless')} (${t('metricUnsupported')})`;
       const topStr = s.top_procs.slice(0, 4).map((p, i) => `${i + 1}. ${p.name} (${fmtBytes(p.mem_bytes)})`).join(' · ');
       const tState = thermalBadge(s.cpu_temp_c).text;
-      const activePresetObj = cfg ? cfg.presets.find(p => p.id === cfg.active_preset_id) : null;
-      const activePreset = activePresetObj ? displayPresetName(activePresetObj) : t('pressureNormal');
+      const activePreset = t('badgeReadOnly');
+
+      const mem = metricValue(s.memory_metric);
+      const ramLine = mem
+        ? `${mem.used_pct.toFixed(1)}% (${fmtBytes(mem.used_bytes)} / ${fmtBytes(mem.total_bytes)}) | ${t('freeLbl')}: ${fmtBytes(mem.available_bytes)} [App ${fmtBytes(mem.app_memory_bytes)} + Wired ${fmtBytes(mem.wired_bytes)} + Comp ${fmtBytes(mem.compressed_bytes)}] | ${t('repPressure')}: ${pressureText(s.mem_pressure)}`
+        : `${t('metricUnavailable')} | ${t('repPressure')}: ${pressureText(s.mem_pressure)}`;
+      const gpuBudgetStr = fmtMetric(s.gpu_budget_metric, b => `${(b / (1024 ** 3)).toFixed(1)} GB`);
+      const gpuUtilStr = fmtMetric(s.gpu_utilization_metric, v => `${Math.round(v)}%`);
+      const gpuMemStr = fmtMetric(s.gpu_unified_mem_metric, v => fmtBytes(v));
 
       const pLv = pressureLevel(s.mem_pressure);
       let advice = t('repAdviceOk');
-      if (pLv === 'crit' || s.ram_pct >= 88) advice = t('repAdviceRam');
+      if (pLv === 'crit' || (mem && mem.used_pct >= 88)) advice = t('repAdviceRam');
       else if (s.cpu_temp_c && s.cpu_temp_c >= 85) advice = t('repAdviceTemp');
 
       const envLine = lastTuning
@@ -525,11 +563,11 @@ const { invoke } = window.__TAURI__.core;
       return [
         t('repTitle', { ver: appVersion }),
         `${t('repHw')}: ${s.chip_name} (${s.model_id || 'Mac'}) · ${s.os_version}`,
-        `${t('repRam')}: ${s.ram_pct.toFixed(1)}% (${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}) | ${t('freeLbl')}: ${fmtBytes(s.avail_mem)} | ${t('repPressure')}: ${pressureText(s.mem_pressure)}`,
-        `${t('repSwapGpu')}: Swap ${fmtBytes(s.used_swap)} / ${fmtBytes(s.total_swap)} | GPU Wired Max: ${s.gpu_limit_gb.toFixed(1)} GB | CPU: ${Math.round(s.cpu_pct)}%`,
-        `GPU Telemetry (${s.gpu_model || 'Apple Silicon GPU'}): Util ${(typeof s.gpu_utilization_pct === 'number') ? Math.round(s.gpu_utilization_pct) + '%' : 'N/A'} | Unified GPU Mem: ${(typeof s.gpu_unified_mem_bytes === 'number') ? fmtBytes(s.gpu_unified_mem_bytes) : 'N/A'}`,
+        `${t('repRam')}: ${ramLine}`,
+        `${t('repSwapGpu')}: Swap ${fmtBytes(s.used_swap)} / ${fmtBytes(s.total_swap)} | Metal GPU Budget: ${gpuBudgetStr} | CPU: ${Math.round(s.cpu_pct)}%`,
+        `GPU Telemetry (${s.gpu_model || 'Apple Silicon GPU'}): Util ${gpuUtilStr} | Unified GPU Mem: ${gpuMemStr}`,
         `${t('repStorage')}: ${t('ssdFreeLbl')} ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`,
-        `${t('repTemp')}: CPU ${fmtTemp(s.cpu_temp_c)} (${tState}) | GPU ${fmtTemp(s.gpu_temp_c)} | SSD ${fmtTemp(s.ssd_temp_c)} | ${t('repSensorCnt')}: ${s.sensors.length}`,
+        `${t('repTemp')}: CPU ${fmtMetric(s.cpu_temp_metric, fmtTemp)} (${tState}) | GPU ${fmtMetric(s.gpu_temp_metric, fmtTemp)} | SSD ${fmtMetric(s.ssd_temp_metric, fmtTemp)} | ${t('repSensorCnt')}: ${s.sensors.length}`,
         `${t('repCool')}: ${fanStr} | ${t('repProfile')}: ${activePreset}`,
         `${t('repEngines')}: ${enginesStr}`,
         `${t('repLoaded')}: ${loadedStr}`,
@@ -576,14 +614,16 @@ const { invoke } = window.__TAURI__.core;
             html += `<tr class="cat-row"><td colspan="2">${esc(displayCategory(sn.category))}</td></tr>`;
             lastCat = sn.category;
           }
-          const cls = sensorTempClass(sn.temp_c);
+          const tv = sensorVal(sn);
+          const cls = sensorTempClass(tv ?? 0);
           const ico = SENSOR_ICONS[sn.icon] || SENSOR_ICONS.cpu;
-          html += `<tr><td><div class="sensor-name">${ico}<span>${esc(sn.name)}</span></div></td><td class="${cls}">${fmtTemp(sn.temp_c)}</td></tr>`;
+          const label = (sn.temp_c && typeof sn.temp_c === 'object') ? fmtMetric(sn.temp_c, fmtTemp) : fmtTemp(tv);
+          html += `<tr><td><div class="sensor-name">${ico}<span>${esc(sn.name)}</span></div></td><td class="${cls}">${label}</td></tr>`;
         }
         tbody.innerHTML = html;
         sensorValCells = Array.from(tbody.querySelectorAll('td.num'));
-        prevSensorVals = s.sensors.map(sn => fmtTemp(sn.temp_c));
-        prevSensorClasses = s.sensors.map(sn => sensorTempClass(sn.temp_c));
+        prevSensorVals = s.sensors.map(sn => (sn.temp_c && typeof sn.temp_c === 'object') ? fmtMetric(sn.temp_c, fmtTemp) : fmtTemp(sensorVal(sn)));
+        prevSensorClasses = s.sensors.map(sn => sensorTempClass(sensorVal(sn) ?? 0));
         return;
       }
 
@@ -591,12 +631,13 @@ const { invoke } = window.__TAURI__.core;
         const sn = s.sensors[i];
         const cell = sensorValCells[i];
         if (!cell) continue;
-        const val = fmtTemp(sn.temp_c);
+        const tv = sensorVal(sn);
+        const val = (sn.temp_c && typeof sn.temp_c === 'object') ? fmtMetric(sn.temp_c, fmtTemp) : fmtTemp(tv);
         if (prevSensorVals[i] !== val) {
           prevSensorVals[i] = val;
           cell.textContent = val;
         }
-        const cls = sensorTempClass(sn.temp_c);
+        const cls = sensorTempClass(tv ?? 0);
         if (prevSensorClasses[i] !== cls) {
           prevSensorClasses[i] = cls;
           cell.className = cls;
@@ -605,29 +646,48 @@ const { invoke } = window.__TAURI__.core;
     }
 
     function renderCockpitTab(s) {
-      setText('ramPct', s.ram_pct.toFixed(1) + '%');
-      setText('ramDetail', `${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}`);
-      setText('ramFreeDetail', `${t('freeLbl')}: ${fmtBytes(s.avail_mem)}`);
-      setText('swapVal', fmtBytes(s.used_swap));
+      const mem = metricValue(s.memory_metric);
+      if (mem) {
+        setText('ramPct', mem.used_pct.toFixed(1) + '%');
+        setText('ramDetail', `${fmtBytes(mem.used_bytes)} / ${fmtBytes(mem.total_bytes)}`);
+        setText('ramFreeDetail', `${t('freeLbl')}: ${fmtBytes(mem.available_bytes)}`);
+        setText('swapVal', fmtBytes(mem.swap_used_bytes));
+      } else if (s.memory_metric) {
+        setText('ramPct', fmtMetric(s.memory_metric, () => ''));
+        setText('ramDetail', t('metricUnavailable'));
+        setText('ramFreeDetail', t('metricUnavailable'));
+        setText('swapVal', t('metricUnavailable'));
+      } else {
+        setText('ramPct', s.ram_pct.toFixed(1) + '%');
+        setText('ramDetail', `${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}`);
+        setText('ramFreeDetail', `${t('freeLbl')}: ${fmtBytes(s.avail_mem)}`);
+        setText('swapVal', fmtBytes(s.used_swap));
+      }
+
       setText(
         'gpuUtilVal',
-        (typeof s.gpu_utilization_pct === 'number' && Number.isFinite(s.gpu_utilization_pct))
-          ? `${Math.round(s.gpu_utilization_pct)}%`
-          : '—'
+        s.gpu_utilization_metric
+          ? fmtMetric(s.gpu_utilization_metric, v => `${Math.round(v)}%`)
+          : ((typeof s.gpu_utilization_pct === 'number' && Number.isFinite(s.gpu_utilization_pct)) ? `${Math.round(s.gpu_utilization_pct)}%` : t('metricUnavailable'))
       );
       setText(
         'gpuUnifiedMemVal',
-        (typeof s.gpu_unified_mem_bytes === 'number' && Number.isFinite(s.gpu_unified_mem_bytes))
-          ? fmtBytes(s.gpu_unified_mem_bytes)
-          : '—'
+        s.gpu_unified_mem_metric
+          ? fmtMetric(s.gpu_unified_mem_metric, v => fmtBytes(v))
+          : ((typeof s.gpu_unified_mem_bytes === 'number' && Number.isFinite(s.gpu_unified_mem_bytes)) ? fmtBytes(s.gpu_unified_mem_bytes) : t('metricUnavailable'))
       );
       setText(
         'gpuUpdatedVal',
         (typeof s.gpu_updated_at_epoch === 'number')
           ? new Date(s.gpu_updated_at_epoch * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-          : '—'
+          : t('metricUnavailable')
       );
-      setText('gpuVal', s.gpu_limit_gb.toFixed(0) + ' GB');
+      setText(
+        'gpuVal',
+        s.gpu_budget_metric
+          ? fmtMetric(s.gpu_budget_metric, b => `${(b / (1024 ** 3)).toFixed(1)} GB`)
+          : ((typeof s.gpu_limit_gb === 'number') ? `${s.gpu_limit_gb.toFixed(1)} GB` : t('metricUnavailable'))
+      );
       setText('cpuVal', Math.round(s.cpu_pct) + '%');
       setText('ssdMini', `${t('ssdFreeLbl')}: ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`);
 
@@ -641,7 +701,7 @@ const { invoke } = window.__TAURI__.core;
 
       drawChart();
 
-      setText('bigTemp', fmtTemp(s.cpu_temp_c));
+      setText('bigTemp', s.cpu_temp_metric ? fmtMetric(s.cpu_temp_metric, fmtTemp) : fmtTemp(s.cpu_temp_c));
       const tb = thermalBadge(s.cpu_temp_c);
       const tsEl = $('tempState');
       if (tsEl) {
@@ -649,17 +709,17 @@ const { invoke } = window.__TAURI__.core;
         const tsCls = 'temp-state ' + tb.cls;
         if (tsEl.className !== tsCls) tsEl.className = tsCls;
       }
-      setText('gpuTempMini', `GPU: ${fmtTemp(s.gpu_temp_c)}`);
+      setText('gpuTempMini', `GPU: ${s.gpu_temp_metric ? fmtMetric(s.gpu_temp_metric, fmtTemp) : fmtTemp(s.gpu_temp_c)}`);
 
       if (s.fans.length > 0) {
         const f = s.fans[0];
         setText('fanName', f.name);
-        setText('fanRpm', `${f.current_rpm} RPM`);
-        setText('fanRange', `${f.min_rpm} — ${f.max_rpm} RPM`);
+        setText('fanRpm', fmtFanRpm(f));
+        setText('fanRange', fmtFanRange(f));
       } else {
         setText('fanName', t('fanlessShort'));
         setText('fanModeBadge', t('fanlessBadge'));
-        setText('fanRpm', '0 RPM');
+        setText('fanRpm', t('metricUnsupported'));
         setText('fanRange', t('fanlessBadge'));
       }
 
@@ -733,15 +793,17 @@ const { invoke } = window.__TAURI__.core;
 
       if (s.fans.length > 0) {
         const f = s.fans[0];
-        setText('fanEditorRange', `${f.min_rpm} — ${f.current_rpm} — ${f.max_rpm} RPM`);
+        setText('fanEditorRange', `${fmtFanRpm(f)} (${fmtFanRange(f)})`);
       } else {
-        setText('fanEditorRange', t('fanlessBadge'));
+        setText('fanEditorRange', `${t('fanlessBadge')} · ${t('metricUnsupported')}`);
       }
     }
 
     function renderModelsTab(s) {
       const loadedBytes = s.ollama_loaded.reduce((a, b) => a + b.size, 0);
-      const freeGb = (s.avail_mem + loadedBytes) / (1024 ** 3);
+      const mem = metricValue(s.memory_metric);
+      const availBytes = mem ? mem.available_bytes : s.avail_mem;
+      const freeGb = (availBytes + loadedBytes) / (1024 ** 3);
       const kvp = kvProfile();
       const effEl = $('effFreeBadge');
       if (effEl) {

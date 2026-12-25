@@ -71,124 +71,12 @@ pub(crate) fn should_run_auto_all(guard_state: &ThermalGuardState, safety_active
 
 // ==================== LEGACY SETUID HELPER AUDIT & RECOVERY ====================
 
-pub(crate) fn classify_legacy_helper_meta(
-    is_symlink: bool,
-    is_regular_file: bool,
-    owner_uid: Option<u32>,
-    mode_bits: Option<u32>,
-    parent_dir_safe: bool,
-) -> (bool, bool, &'static str) {
-    if is_symlink {
-        return (false, false, "symlink_tampered");
-    }
-    if !is_regular_file {
-        return (false, false, "unsafe_permissions");
-    }
-    let Some(mode) = mode_bits else {
-        return (false, false, "unsafe_permissions");
-    };
-    let perm = mode & 0o7777;
-    let is_setuid = (perm & 0o4000) != 0;
-    let no_group_or_world_write = (perm & 0o022) == 0;
-    if owner_uid == Some(0) && is_setuid && no_group_or_world_write && parent_dir_safe {
-        let code = if perm == 0o4750 {
-            "legacy_setuid_4750"
-        } else if perm == 0o4755 {
-            "legacy_setuid_4755"
-        } else {
-            "legacy_setuid_other"
-        };
-        (true, true, code)
-    } else {
-        (is_setuid, false, "unsafe_permissions")
-    }
-}
-
-pub(crate) fn audit_legacy_fan_helper_at(path: &Path) -> LegacyHelperAudit {
-    let path_str = path.to_string_lossy().to_string();
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return LegacyHelperAudit {
-            present: false,
-            path: path_str,
-            is_symlink: false,
-            is_regular_file: false,
-            owner_uid: None,
-            group_gid: None,
-            mode_octal: None,
-            is_setuid: false,
-            parent_dir_safe: false,
-            can_restore_auto: false,
-            status_code: "none".into(),
-        };
-    };
-
-    let ft = meta.file_type();
-    let is_symlink = ft.is_symlink();
-    let is_regular_file = ft.is_file();
-
-    #[cfg(unix)]
-    let (owner_uid, group_gid, mode_bits, mode_octal, parent_dir_safe) = {
-        use std::os::unix::fs::MetadataExt;
-        let perm = meta.mode() & 0o7777;
-        let parent_ok = path
-            .parent()
-            .and_then(|d| fs::symlink_metadata(d).ok())
-            .map(|m| {
-                m.file_type().is_dir()
-                    && !m.file_type().is_symlink()
-                    && m.uid() == 0
-                    && (m.mode() & 0o022) == 0
-            })
-            .unwrap_or(false);
-        (
-            Some(meta.uid()),
-            Some(meta.gid()),
-            Some(perm),
-            Some(format!("{perm:04o}")),
-            parent_ok,
-        )
-    };
-
-    #[cfg(not(unix))]
-    let (owner_uid, group_gid, mode_bits, mode_octal, parent_dir_safe) =
-        (None, None, None, None, false);
-
-    let (is_setuid, can_restore_auto, status_code) = classify_legacy_helper_meta(
-        is_symlink,
-        is_regular_file,
-        owner_uid,
-        mode_bits,
-        parent_dir_safe,
-    );
-
-    LegacyHelperAudit {
-        present: true,
-        path: path_str,
-        is_symlink,
-        is_regular_file,
-        owner_uid,
-        group_gid,
-        mode_octal,
-        is_setuid,
-        parent_dir_safe,
-        can_restore_auto,
-        status_code: status_code.into(),
-    }
-}
-
-pub(crate) fn audit_legacy_fan_helper() -> LegacyHelperAudit {
-    audit_legacy_fan_helper_at(Path::new(HELPER_INSTALL_PATH))
-}
-
-/// Recovery-only allowlist of arguments passed to an already-installed legacy helper.
-/// Manual speed writes and watchdog invocations are strictly forbidden.
-pub(crate) fn is_fan_helper_arg_allowed(args: &[&str]) -> bool {
-    match args {
-        ["auto-all"] => true,
-        ["auto", idx] => idx.parse::<u8>().is_ok_and(|i| i < 4),
-        _ => false,
-    }
-}
+#[cfg(test)]
+pub(crate) use exis_core::thermal::classify_legacy_helper_meta;
+pub(crate) use exis_core::thermal::is_fan_helper_arg_allowed;
+pub(crate) use exis_macos::legacy_helper::audit_legacy_fan_helper;
+#[cfg(test)]
+pub(crate) use exis_macos::legacy_helper::audit_legacy_fan_helper_at;
 
 pub(crate) fn run_fan_helper(args: &[&str]) -> bool {
     if !is_fan_helper_arg_allowed(args) {
@@ -222,7 +110,8 @@ pub(crate) fn apply_fan_auto_all() -> bool {
     if run_fan_helper(&["auto-all"]) {
         return true;
     }
-    let count = mac_hw::read_fans().len();
+    let (fans, _) = mac_hw::read_fans();
+    let count = fans.len();
     let mut per_fan_ok = count > 0;
     for i in 0..count {
         let idx_str = i.to_string();

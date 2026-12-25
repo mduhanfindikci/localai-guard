@@ -2,6 +2,7 @@ use super::*;
 
 // ==================== SYSTEM TELEMETRY & APP CLEANER ====================
 
+#[cfg(test)]
 pub(crate) fn parse_mem_pressure(raw: &str) -> &'static str {
     match raw.trim() {
         "4" => "Kritik",
@@ -20,60 +21,20 @@ pub(crate) fn read_sysctl(key: &str) -> String {
         .unwrap_or_default()
 }
 
-#[cfg(target_os = "macos")]
-fn read_sysctl_u32_native(key: &std::ffi::CStr) -> Option<u32> {
-    use std::ffi::{c_char, c_int, c_void};
-    extern "C" {
-        fn sysctlbyname(
-            name: *const c_char,
-            oldp: *mut c_void,
-            oldlenp: *mut usize,
-            newp: *const c_void,
-            newlen: usize,
-        ) -> c_int;
-    }
-    let mut val: u32 = 0;
-    let mut len = std::mem::size_of::<u32>();
-    let rc = unsafe {
-        sysctlbyname(
-            key.as_ptr(),
-            (&mut val as *mut u32).cast::<c_void>(),
-            &mut len,
-            std::ptr::null(),
-            0,
-        )
-    };
-    if rc == 0 && len == std::mem::size_of::<u32>() {
-        Some(val)
-    } else {
-        None
-    }
-}
-
 pub(crate) fn read_mem_pressure_level() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(level) = read_sysctl_u32_native(c"kern.memorystatus_vm_pressure_level") {
-            return match level {
-                4 => "Kritik",
-                2 => "Uyarı",
-                1 => "Normal",
-                _ => "Bilinmiyor",
-            };
-        }
+    match exis_macos::read_memory_pressure_level() {
+        Metric::Value(4) => "Kritik",
+        Metric::Value(2) => "Uyarı",
+        Metric::Value(1) => "Normal",
+        _ => "Bilinmiyor",
     }
-    let raw = read_sysctl("kern.memorystatus_vm_pressure_level");
-    parse_mem_pressure(&raw)
 }
 
 pub(crate) fn read_gpu_wired_limit_mb() -> u64 {
     static WIRED_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *WIRED_MB.get_or_init(|| {
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(val) = read_sysctl_u32_native(c"iogpu.wired_limit_mb") {
-                return u64::from(val);
-            }
+        if let Some(val) = exis_macos::read_sysctl_u32(c"iogpu.wired_limit_mb") {
+            return u64::from(val);
         }
         read_sysctl("iogpu.wired_limit_mb")
             .parse::<u64>()
@@ -426,8 +387,9 @@ pub(crate) fn fmt_bytes_short(bytes: u64) -> String {
 }
 
 pub(crate) fn launch_agent_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join("Library/LaunchAgents/com.mduhanfindikci.exis.plist")
+    exis_macos::ExisPaths::current()
+        .map(|p| p.launch_agent_plist)
+        .unwrap_or_else(|| PathBuf::from("Library/LaunchAgents/com.mduhanfindikci.exis.plist"))
 }
 
 pub(crate) fn is_service_disabled_in_launchctl(output: &str, label: &str) -> bool {
@@ -602,20 +564,27 @@ pub(crate) fn collect_snapshot_with_options(
     thermal_state: String,
     force_refresh: bool,
 ) -> SystemSnapshot {
-    use sysinfo::{
-        CpuRefreshKind, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind,
-        UpdateKind,
-    };
+    use sysinfo::{CpuRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, UpdateKind};
 
     static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<Option<System>>> = std::sync::OnceLock::new();
     static CHIP_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+    // Single authoritative RAM source of truth (`exis-macos::vm_stats` + `exis-core::memory::compute_memory`)
+    let memory_metric = exis_macos::read_system_memory();
+    let (total_mem, used_mem, avail_mem, used_swap, total_swap, ram_pct) =
+        match memory_metric.value() {
+            Some(m) => (
+                m.total_bytes,
+                m.used_bytes,
+                m.available_bytes,
+                m.swap_used_bytes,
+                m.swap_total_bytes,
+                m.used_pct,
+            ),
+            None => (0, 0, 0, 0, 0, 0.0),
+        };
+
     let (
-        total_mem,
-        used_mem,
-        avail_mem,
-        used_swap,
-        total_swap,
         cpu_pct,
         chip_name,
         proc_totals,
@@ -634,7 +603,6 @@ pub(crate) fn collect_snapshot_with_options(
             .with_exe(UpdateKind::OnlyIfNotSet);
         if sys_guard.is_none() {
             let init_kind = RefreshKind::nothing()
-                .with_memory(MemoryRefreshKind::everything())
                 .with_cpu(CpuRefreshKind::everything())
                 .with_processes(proc_kind);
             if let Ok(mut s) = System::new_with_specifics(init_kind) {
@@ -643,24 +611,21 @@ pub(crate) fn collect_snapshot_with_options(
                 *sys_guard = Some(s);
             }
         } else if let Some(s) = sys_guard.as_mut() {
-            s.refresh_memory();
             s.refresh_cpu_usage();
             s.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
         }
 
-        let total_mem = sys_guard.as_ref().map_or(0, System::total_memory);
-        let used_mem = sys_guard.as_ref().map_or(0, System::used_memory);
-        let avail_mem = sys_guard.as_ref().map_or(0, System::available_memory);
-        let used_swap = sys_guard.as_ref().map_or(0, System::used_swap);
-        let total_swap = sys_guard.as_ref().map_or(0, System::total_swap);
         let cpu_pct = sys_guard.as_ref().map_or(0.0, System::global_cpu_usage);
         let chip_name = CHIP_NAME
             .get_or_init(|| {
-                sys_guard
-                    .as_ref()
-                    .and_then(|s| s.cpus().first())
-                    .map(|c| c.brand().trim().to_string())
-                    .filter(|s| !s.is_empty())
+                exis_macos::read_sysctl_string(c"machdep.cpu.brand_string")
+                    .or_else(|| {
+                        sys_guard
+                            .as_ref()
+                            .and_then(|s| s.cpus().first())
+                            .map(|c| c.brand().trim().to_string())
+                            .filter(|s| !s.is_empty())
+                    })
                     .unwrap_or_else(|| "Apple Silicon".into())
             })
             .clone();
@@ -725,11 +690,6 @@ pub(crate) fn collect_snapshot_with_options(
         }
 
         (
-            total_mem,
-            used_mem,
-            avail_mem,
-            used_swap,
-            total_swap,
             cpu_pct,
             chip_name,
             proc_totals,
@@ -742,54 +702,87 @@ pub(crate) fn collect_snapshot_with_options(
         )
     }; // SNAPSHOT_SYS mutex released immediately (~3ms) before I/O, SMC, GPU, ports & HTTP
 
-    let ram_pct = if total_mem > 0 {
-        (used_mem as f64 / total_mem as f64) * 100.0
-    } else {
-        0.0
-    };
     let gpu_telemetry = read_apple_gpu_telemetry();
+    let metal_info = exis_macos::read_metal_gpu_info();
     let model_id = read_model_id();
     let os_version = read_os_version();
     let (ssd_avail, ssd_total) = read_root_disk_space(force_refresh);
     let mem_pressure = read_mem_pressure_level().to_string();
 
-    let wired_mb = read_gpu_wired_limit_mb();
-    let gpu_limit_gb = if wired_mb > 0 {
-        wired_mb as f64 / 1024.0
-    } else {
-        (total_mem as f64 / (1024.0 * 1024.0 * 1024.0)) * 0.75
+    let gpu_budget_metric = match metal_info.recommended_max_working_set_bytes {
+        Metric::Value(bytes) => Metric::Value(bytes),
+        other => {
+            let wired_mb = read_gpu_wired_limit_mb();
+            if wired_mb > 0 {
+                Metric::Value(wired_mb.saturating_mul(1024 * 1024))
+            } else {
+                other
+            }
+        }
+    };
+    let gpu_limit_gb = gpu_budget_metric
+        .copied_value()
+        .map(|b| b as f64 / (1024.0 * 1024.0 * 1024.0));
+    let gpu_model = metal_info
+        .device_name
+        .into_value()
+        .unwrap_or(gpu_telemetry.model);
+    let gpu_utilization_metric = match gpu_telemetry.utilization_pct {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("AGXAccelerator GPU kullanım metriği okunamadı".into()),
+    };
+    let gpu_unified_mem_metric = match gpu_telemetry.unified_mem_bytes {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("AGXAccelerator birleşik GPU belleği okunamadı".into()),
     };
 
-    let (sensors, fans) = if force_refresh {
+    let hw = if force_refresh {
         mac_hw::refresh_and_cache_hw()
     } else {
         mac_hw::read_cached_hw_or_live(Duration::from_secs(2))
     };
+    let sensors = hw.sensors;
+    let fans = hw.fans;
+    let thermal_capabilities = hw.capabilities;
 
     let cpu_temp_c = sensors
         .iter()
         .find(|s| s.name == "CPU Core Average")
-        .map(|s| s.temp_c)
+        .and_then(|s| s.temp_c.copied_value())
         .or_else(|| {
             sensors
                 .iter()
                 .find(|s| s.category == "CPU")
-                .map(|s| s.temp_c)
+                .and_then(|s| s.temp_c.copied_value())
         });
     let gpu_temp_c = sensors
         .iter()
         .find(|s| s.name == "GPU Cluster Average")
-        .map(|s| s.temp_c)
+        .and_then(|s| s.temp_c.copied_value())
         .or_else(|| {
             sensors
                 .iter()
                 .find(|s| s.category == "GPU")
-                .map(|s| s.temp_c)
+                .and_then(|s| s.temp_c.copied_value())
         });
     let ssd_temp_c = sensors
         .iter()
         .find(|s| s.category == "Disk Sürücüleri")
-        .map(|s| s.temp_c);
+        .and_then(|s| s.temp_c.copied_value());
+
+    let cpu_temp_metric = match cpu_temp_c {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("CPU sıcaklık sensörü okunamadı".into()),
+    };
+    let gpu_temp_metric = match gpu_temp_c {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("GPU sıcaklık sensörü okunamadı".into()),
+    };
+    let ssd_temp_metric = match ssd_temp_c {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("NVMe SSD sıcaklık sensörü okunamadı".into()),
+    };
+    let primary_fan_rpm_metric = exis_core::thermal::primary_fan_rpm_metric(&fans);
 
     let mut top_vec: Vec<(String, u64)> = proc_totals.into_iter().collect();
     top_vec.sort_by_key(|a| std::cmp::Reverse(a.1));
@@ -923,12 +916,16 @@ pub(crate) fn collect_snapshot_with_options(
 
     SystemSnapshot {
         chip_name,
-        gpu_model: gpu_telemetry.model,
+        gpu_model,
         gpu_utilization_pct: gpu_telemetry.utilization_pct,
         gpu_unified_mem_bytes: gpu_telemetry.unified_mem_bytes,
         gpu_updated_at_epoch: gpu_telemetry.updated_at_epoch,
+        gpu_budget_metric,
+        gpu_utilization_metric,
+        gpu_unified_mem_metric,
         model_id,
         os_version,
+        memory_metric,
         total_mem,
         used_mem,
         avail_mem,
@@ -943,6 +940,11 @@ pub(crate) fn collect_snapshot_with_options(
         cpu_temp_c,
         gpu_temp_c,
         ssd_temp_c,
+        cpu_temp_metric,
+        gpu_temp_metric,
+        ssd_temp_metric,
+        primary_fan_rpm_metric,
+        thermal_capabilities,
         sensors,
         fans,
         fan_helper_ready: false,
@@ -968,15 +970,17 @@ pub(crate) fn collect_snapshot_with_options(
 
 pub(crate) fn format_tray_title(
     cfg: &AppConfig,
-    ram_pct: f64,
+    ram_pct: Option<f64>,
     temp_c: Option<f64>,
     fan_rpm: Option<u32>,
     active_ai: usize,
 ) -> String {
-    let alert = ram_pct >= 88.0 || temp_c.unwrap_or(0.0) >= 85.0;
+    let alert = ram_pct.is_some_and(|p| p >= 88.0) || temp_c.is_some_and(|t| t >= 85.0);
     let mut parts = Vec::new();
     if cfg.bar_show_ram {
-        parts.push(format!("{:.0}%", ram_pct));
+        if let Some(pct) = ram_pct {
+            parts.push(format!("{:.0}%", pct));
+        }
     }
     if cfg.bar_show_temp {
         if let Some(c) = temp_c {
@@ -1055,13 +1059,8 @@ fn running_closable_apps(sys: &mut System) -> std::collections::HashSet<String> 
 
 pub(crate) fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
     let mut sys = System::new().ok();
-    let before_avail = sys
-        .as_mut()
-        .map(|s| {
-            s.refresh_memory();
-            s.available_memory()
-        })
-        .unwrap_or(0);
+    // Use the single authoritative RAM function before & after cleanup
+    let before_mem = exis_macos::read_system_memory().into_value();
 
     let running_before = sys.as_mut().map(running_closable_apps).unwrap_or_default();
 
@@ -1110,14 +1109,11 @@ pub(crate) fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> Clean
         Vec::new()
     };
 
-    let after_avail = sys
-        .as_mut()
-        .map(|s| {
-            s.refresh_memory();
-            s.available_memory()
-        })
-        .unwrap_or(before_avail);
-    let reclaimed_bytes = after_avail.saturating_sub(before_avail);
+    let after_mem = exis_macos::read_system_memory().into_value();
+    let reclaimed_bytes = match (before_mem.as_ref(), after_mem.as_ref()) {
+        (Some(before), Some(after)) => exis_core::compute_reclaimed_bytes(before, after),
+        _ => 0,
+    };
 
     CleanResult {
         closed_apps: closed,

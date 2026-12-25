@@ -31,7 +31,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State, WindowEvent};
 
-const HELPER_INSTALL_PATH: &str = "/Library/Application Support/EXIS/exis-fan-helper";
+use exis_macos::HELPER_INSTALL_PATH;
 
 struct AppState {
     config: Mutex<AppConfig>,
@@ -280,32 +280,18 @@ fn main() {
             });
 
             // Background System / AI Telemetry & Menu Bar Tray Updater
+            // Uses the exact same single-source RAM function (`exis_macos::read_system_memory`) as Cockpit & Clean Memory.
             let handle = app.handle().clone();
             thread::spawn(move || {
-                let mut sys = System::new().ok();
                 let mut last_title: Option<String> = None;
                 loop {
-                    if sys.is_none() {
-                        sys = System::new().ok();
-                    }
                     let cfg = handle
                         .state::<AppState>()
                         .config
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .clone();
-                    let ram_pct = if let Some(s) = sys.as_mut() {
-                        s.refresh_memory();
-                        let total = s.total_memory();
-                        let used = s.used_memory();
-                        if total > 0 {
-                            (used as f64 / total as f64) * 100.0
-                        } else {
-                            0.0
-                        }
-                    } else {
-                        0.0
-                    };
+                    let ram_pct = exis_macos::read_system_memory().value().map(|m| m.used_pct);
 
                     let (loaded_count, lm_active, _) = if cfg.bar_show_ai {
                         probe_active_ai_summary()
@@ -313,14 +299,16 @@ fn main() {
                         (0, false, false)
                     };
 
-                    // Reuse <2s fresh hardware reading from the 1s thermal thread (zero extra SMC/IOHID IPC)
-                    let (sensors, fans) = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
-                    let cpu_temp = sensors
+                    // Reuse <2s fresh hardware reading from the 1s hardware thread (zero extra SMC/IOHID IPC)
+                    let hw = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
+                    let cpu_temp = hw
+                        .sensors
                         .iter()
                         .find(|s| s.name == "CPU Core Average")
-                        .map(|s| s.temp_c)
-                        .or_else(|| sensors.first().map(|s| s.temp_c));
-                    let fan_rpm = fans.first().map(|f| f.current_rpm);
+                        .and_then(|s| s.temp_c.copied_value())
+                        .or_else(|| hw.sensors.first().and_then(|s| s.temp_c.copied_value()));
+                    let fan_rpm =
+                        exis_core::thermal::primary_fan_rpm_metric(&hw.fans).copied_value();
 
                     let title = format_tray_title(
                         &cfg,
@@ -817,24 +805,38 @@ mod tests {
 
     #[test]
     fn production_commands_use_absolute_paths_only() {
-        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let files = [
-            "ai.rs",
-            "commands.rs",
-            "config.rs",
-            "gpu.rs",
-            "mac_hw.rs",
-            "main.rs",
-            "models.rs",
-            "system.rs",
-            "thermal.rs",
-            "bin/fan_helper.rs",
+            "app/src-tauri/src/ai.rs",
+            "app/src-tauri/src/commands.rs",
+            "app/src-tauri/src/config.rs",
+            "app/src-tauri/src/gpu.rs",
+            "app/src-tauri/src/mac_hw.rs",
+            "app/src-tauri/src/main.rs",
+            "app/src-tauri/src/models.rs",
+            "app/src-tauri/src/system.rs",
+            "app/src-tauri/src/thermal.rs",
+            "app/src-tauri/src/bin/fan_helper.rs",
+            "crates/exis-core/src/lib.rs",
+            "crates/exis-core/src/metric.rs",
+            "crates/exis-core/src/memory.rs",
+            "crates/exis-core/src/thermal.rs",
+            "crates/exis-macos/src/lib.rs",
+            "crates/exis-macos/src/vm_stats.rs",
+            "crates/exis-macos/src/metal.rs",
+            "crates/exis-macos/src/thermal.rs",
+            "crates/exis-macos/src/legacy_helper.rs",
+            "crates/exis-macos/src/paths.rs",
         ];
         for rel in files {
-            let content = fs::read_to_string(src_dir.join(rel))
+            let content = fs::read_to_string(workspace_root.join(rel))
                 .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
             let prod = content
                 .split("#[cfg(test)]\nmod tests")
+                .next()
+                .unwrap_or("");
+            let prod = prod
+                .split("#[cfg(all(test, target_os = \"macos\"))]\nmod tests")
                 .next()
                 .unwrap_or("");
             for (idx, line) in prod.lines().enumerate() {
@@ -854,24 +856,38 @@ mod tests {
 
     #[test]
     fn production_code_has_no_unwrap_or_expect() {
-        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let files = [
-            "ai.rs",
-            "commands.rs",
-            "config.rs",
-            "gpu.rs",
-            "mac_hw.rs",
-            "main.rs",
-            "models.rs",
-            "system.rs",
-            "thermal.rs",
-            "bin/fan_helper.rs",
+            "app/src-tauri/src/ai.rs",
+            "app/src-tauri/src/commands.rs",
+            "app/src-tauri/src/config.rs",
+            "app/src-tauri/src/gpu.rs",
+            "app/src-tauri/src/mac_hw.rs",
+            "app/src-tauri/src/main.rs",
+            "app/src-tauri/src/models.rs",
+            "app/src-tauri/src/system.rs",
+            "app/src-tauri/src/thermal.rs",
+            "app/src-tauri/src/bin/fan_helper.rs",
+            "crates/exis-core/src/lib.rs",
+            "crates/exis-core/src/metric.rs",
+            "crates/exis-core/src/memory.rs",
+            "crates/exis-core/src/thermal.rs",
+            "crates/exis-macos/src/lib.rs",
+            "crates/exis-macos/src/vm_stats.rs",
+            "crates/exis-macos/src/metal.rs",
+            "crates/exis-macos/src/thermal.rs",
+            "crates/exis-macos/src/legacy_helper.rs",
+            "crates/exis-macos/src/paths.rs",
         ];
         for rel in files {
-            let content = fs::read_to_string(src_dir.join(rel))
+            let content = fs::read_to_string(workspace_root.join(rel))
                 .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
             let prod = content
                 .split("#[cfg(test)]\nmod tests")
+                .next()
+                .unwrap_or("");
+            let prod = prod
+                .split("#[cfg(all(test, target_os = \"macos\"))]\nmod tests")
                 .next()
                 .unwrap_or("");
             for (idx, line) in prod.lines().enumerate() {
@@ -879,6 +895,30 @@ mod tests {
                 assert!(
                     !code.contains(".unwrap(") && !code.contains(".expect("),
                     "panic-prone unwrap/expect in {}:{}: {}",
+                    rel,
+                    idx + 1,
+                    line.trim()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn memory_comes_from_single_source_never_sysinfo_memory() {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for rel in ["main.rs", "system.rs", "commands.rs"] {
+            let content = fs::read_to_string(src_dir.join(rel)).expect("read src");
+            let prod = content
+                .split("#[cfg(test)]\nmod tests")
+                .next()
+                .unwrap_or("");
+            for (idx, line) in prod.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or("");
+                assert!(
+                    !code.contains("used_memory")
+                        && !code.contains("available_memory")
+                        && !code.contains("refresh_memory"),
+                    "RAM must be read exclusively from exis_macos::read_system_memory() in {}:{}: {}",
                     rel,
                     idx + 1,
                     line.trim()

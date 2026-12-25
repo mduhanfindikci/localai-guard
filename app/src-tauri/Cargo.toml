@@ -19,6 +19,8 @@ path = "src/bin/fan_helper.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+exis-core = { path = "../../crates/exis-core" }
+exis-macos = { path = "../../crates/exis-macos" }
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
