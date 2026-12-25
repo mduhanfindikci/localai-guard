@@ -94,14 +94,18 @@ if [ "$REQUIRE_NOTARY" = "1" ]; then
   fi
 fi
 
-echo "==> [1/6] Running Rust unit tests & strict clippy audit..."
-(cd "$TAURI_DIR" && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
+echo "==> [1/6] Running Rust workspace fmt, unit tests & strict clippy audit..."
+(cd "$ROOT_DIR" && cargo fmt --all -- --check && cargo test --locked --workspace && cargo clippy --locked --workspace --all-targets -- -D warnings)
 
 echo "==> [2/6] Building EXIS.app bundle (read-only mode; legacy setuid fan helper excluded)..."
 # Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler
 (cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app)
 
-BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
+if [ -d "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" ]; then
+  BUNDLE_APP="$ROOT_DIR/target/release/bundle/macos/$APP_NAME"
+else
+  BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
+fi
 
 # Copy license notices into EXIS.app BEFORE code signing so they are sealed by the signature
 for doc in LICENSE THIRD_PARTY_LICENSES.md; do
@@ -157,7 +161,7 @@ if [ -n "$SIGN_ID" ]; then
   fi
 fi
 
-touch "$TAURI_DIR/target/.metadata_never_index"
+touch "$ROOT_DIR/target/.metadata_never_index" 2>/dev/null || true
 rm -rf "$BUNDLE_APP"
 
 echo "==> [6/6] Generating SHA-256 checksums..."
