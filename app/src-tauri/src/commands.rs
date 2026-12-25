@@ -7,7 +7,11 @@ pub(crate) async fn get_snapshot(
     state: State<'_, AppState>,
     force: Option<bool>,
 ) -> Result<SystemSnapshot, String> {
-    let cfg = state.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let cfg = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     let safe = state.safety_override.load(Ordering::Relaxed);
     let boost = state.ai_boost_active.load(Ordering::Relaxed);
     let t_state = ThermalPhase::from_u8(state.thermal_phase.load(Ordering::Relaxed))
@@ -23,7 +27,11 @@ pub(crate) async fn get_snapshot(
 
 #[tauri::command]
 pub(crate) fn get_config(state: State<AppState>) -> AppConfig {
-    state.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 #[tauri::command]
@@ -97,7 +105,9 @@ pub(crate) async fn install_fan_helper() -> Result<bool, String> {
 
 pub(crate) fn install_fan_helper_impl() -> Result<bool, String> {
     if mac_hw::read_fans().is_empty() {
-        return Err("Bu Mac modelinde kontrol edilebilir donanım fanı bulunmuyor (pasif soğutma).".into());
+        return Err(
+            "Bu Mac modelinde kontrol edilebilir donanım fanı bulunmuyor (pasif soğutma).".into(),
+        );
     }
 
     let exe_dir = std::env::current_exe()
@@ -137,8 +147,7 @@ pub(crate) fn install_fan_helper_impl() -> Result<bool, String> {
             .unwrap_or(false);
         if !sig_ok {
             return Err(
-                "Güvenlik ihlali: paket içi exis-fan-helper imza doğrulamasından geçemedi."
-                    .into(),
+                "Güvenlik ihlali: paket içi exis-fan-helper imza doğrulamasından geçemedi.".into(),
             );
         }
     }
@@ -171,7 +180,11 @@ pub(crate) fn install_fan_helper_impl() -> Result<bool, String> {
         Ok(true)
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() { "Yönetici izni iptal edildi.".into() } else { err })
+        Err(if err.is_empty() {
+            "Yönetici izni iptal edildi.".into()
+        } else {
+            err
+        })
     }
 }
 
@@ -190,12 +203,18 @@ fn uninstall_fan_helper_impl() -> Result<bool, String> {
         );
     }
     stop_fan_watchdog();
-    let shell_cmd = format!("/bin/rm -f '{}' && /bin/rmdir '/Library/Application Support/EXIS' 2>/dev/null || true", HELPER_INSTALL_PATH);
+    let shell_cmd = format!(
+        "/bin/rm -f '{}' && /bin/rmdir '/Library/Application Support/EXIS' 2>/dev/null || true",
+        HELPER_INSTALL_PATH
+    );
     let apple_script = format!(
         "do shell script \"{}\" with administrator privileges",
         shell_cmd.replace('"', "\\\"")
     );
-    let out = Command::new("/usr/bin/osascript").args(["-e", &apple_script]).output().map_err(|e| e.to_string())?;
+    let out = Command::new("/usr/bin/osascript")
+        .args(["-e", &apple_script])
+        .output()
+        .map_err(|e| e.to_string())?;
     Ok(out.status.success())
 }
 
@@ -266,11 +285,17 @@ pub(crate) fn find_ollama_launch_agent() -> Option<(String, PathBuf)> {
         if path.extension().and_then(|e| e.to_str()) != Some("plist") {
             continue;
         }
-        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+        let fname = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
         if !fname.contains("ollama") || fname.contains("localai-guard") || fname.contains("exis") {
             continue;
         }
-        let Ok(content) = fs::read_to_string(&path) else { continue; };
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
         let lc = content.to_lowercase();
         if lc.contains("ollama") && lc.contains("serve") {
             let plist_str = path.to_string_lossy().to_string();
@@ -341,20 +366,38 @@ fn control_ollama_impl(action: &str) {
         let plist_str = plist.to_string_lossy().to_string();
         match action {
             "start" => {
-                let _ = Command::new("/bin/launchctl").args(["bootstrap", &domain, &plist_str]).output();
-                let _ = Command::new("/bin/launchctl").args(["kickstart", &target]).output();
+                let _ = Command::new("/bin/launchctl")
+                    .args(["bootstrap", &domain, &plist_str])
+                    .output();
+                let _ = Command::new("/bin/launchctl")
+                    .args(["kickstart", &target])
+                    .output();
             }
             "stop" => {
-                let _ = Command::new("/bin/launchctl").args(["bootout", &domain, &plist_str]).output();
-                let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
-                let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).output();
+                let _ = Command::new("/bin/launchctl")
+                    .args(["bootout", &domain, &plist_str])
+                    .output();
+                let _ = Command::new("/usr/bin/osascript")
+                    .args(["-e", "tell application \"Ollama\" to quit"])
+                    .output();
+                let _ = Command::new("/usr/bin/pkill")
+                    .args(["-x", "ollama"])
+                    .output();
             }
             "restart" => {
-                let _ = Command::new("/bin/launchctl").args(["bootout", &domain, &plist_str]).output();
-                let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
-                let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).output();
+                let _ = Command::new("/bin/launchctl")
+                    .args(["bootout", &domain, &plist_str])
+                    .output();
+                let _ = Command::new("/usr/bin/osascript")
+                    .args(["-e", "tell application \"Ollama\" to quit"])
+                    .output();
+                let _ = Command::new("/usr/bin/pkill")
+                    .args(["-x", "ollama"])
+                    .output();
                 thread::sleep(Duration::from_millis(800));
-                let _ = Command::new("/bin/launchctl").args(["bootstrap", &domain, &plist_str]).output();
+                let _ = Command::new("/bin/launchctl")
+                    .args(["bootstrap", &domain, &plist_str])
+                    .output();
             }
             _ => {}
         }
@@ -364,21 +407,33 @@ fn control_ollama_impl(action: &str) {
     match action {
         "start" => {
             thread::spawn(|| {
-                let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).status();
+                let _ = Command::new("/usr/bin/open")
+                    .args(["-a", "Ollama"])
+                    .status();
             });
         }
         "stop" => {
             thread::spawn(|| {
-                let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).status();
-                let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).status();
+                let _ = Command::new("/usr/bin/osascript")
+                    .args(["-e", "tell application \"Ollama\" to quit"])
+                    .status();
+                let _ = Command::new("/usr/bin/pkill")
+                    .args(["-x", "ollama"])
+                    .status();
             });
         }
         "restart" => {
-            let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
-            let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).output();
+            let _ = Command::new("/usr/bin/osascript")
+                .args(["-e", "tell application \"Ollama\" to quit"])
+                .output();
+            let _ = Command::new("/usr/bin/pkill")
+                .args(["-x", "ollama"])
+                .output();
             thread::sleep(Duration::from_millis(1000));
             thread::spawn(|| {
-                let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).status();
+                let _ = Command::new("/usr/bin/open")
+                    .args(["-a", "Ollama"])
+                    .status();
             });
         }
         _ => {}
@@ -405,8 +460,8 @@ fn has_valid_plist_backup(plist: &Path) -> bool {
 }
 
 pub(crate) fn backup_ollama_plist_if_missing(plist: &Path) -> Result<PathBuf, String> {
-    let src_meta = fs::symlink_metadata(plist)
-        .map_err(|e| format!("Ollama plist okunamadı: {e}"))?;
+    let src_meta =
+        fs::symlink_metadata(plist).map_err(|e| format!("Ollama plist okunamadı: {e}"))?;
     if src_meta.file_type().is_symlink() || !src_meta.file_type().is_file() {
         return Err("Güvenlik ihlali: Ollama plist geçerli bir normal dosya değil.".into());
     }
@@ -447,8 +502,8 @@ pub(crate) fn backup_ollama_plist_if_missing(plist: &Path) -> Result<PathBuf, St
 }
 
 pub(crate) fn restore_ollama_plist_from_backup(plist: &Path) -> Result<(), String> {
-    let src_meta = fs::symlink_metadata(plist)
-        .map_err(|e| format!("Ollama plist bulunamadı: {e}"))?;
+    let src_meta =
+        fs::symlink_metadata(plist).map_err(|e| format!("Ollama plist bulunamadı: {e}"))?;
     if src_meta.file_type().is_symlink() || !src_meta.file_type().is_file() {
         return Err("Güvenlik ihlali: Hedef Ollama plist normal dosya değil.".into());
     }
@@ -501,9 +556,7 @@ pub(crate) fn restore_ollama_plist_from_backup(plist: &Path) -> Result<(), Strin
 
 fn get_ollama_tuning_impl() -> OllamaTuning {
     let custom_plist = find_ollama_launch_agent().map(|(_, p)| p);
-    let has_plist_backup = custom_plist
-        .as_deref()
-        .is_some_and(has_valid_plist_backup);
+    let has_plist_backup = custom_plist.as_deref().is_some_and(has_valid_plist_backup);
     let read_var = |key: &str| -> String {
         if let Some(ref p) = custom_plist {
             let v = read_plist_env(p, key);
@@ -578,7 +631,9 @@ pub(crate) async fn set_ollama_tuning(
             }
         }
         for (k, v) in pairs {
-            let _ = Command::new("/bin/launchctl").args(["setenv", k, v]).output();
+            let _ = Command::new("/bin/launchctl")
+                .args(["setenv", k, v])
+                .output();
         }
         if restart_ollama {
             control_ollama_impl("restart");
@@ -610,7 +665,9 @@ pub(crate) async fn restore_ollama_plist_backup(
         ] {
             let restored_val = read_plist_env(&plist, key);
             if restored_val.is_empty() {
-                let _ = Command::new("/bin/launchctl").args(["unsetenv", key]).output();
+                let _ = Command::new("/bin/launchctl")
+                    .args(["unsetenv", key])
+                    .output();
             } else {
                 let _ = Command::new("/bin/launchctl")
                     .args(["setenv", key, &restored_val])
@@ -631,7 +688,10 @@ pub(crate) async fn restore_ollama_plist_backup(
 #[tauri::command]
 pub(crate) async fn copy_text(text: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if let Ok(mut child) = Command::new("/usr/bin/pbcopy").stdin(Stdio::piped()).spawn() {
+        if let Ok(mut child) = Command::new("/usr/bin/pbcopy")
+            .stdin(Stdio::piped())
+            .spawn()
+        {
             if let Some(mut stdin) = child.stdin.take() {
                 let _ = stdin.write_all(text.as_bytes());
             }
@@ -645,7 +705,9 @@ pub(crate) async fn copy_text(text: String) -> Result<(), String> {
 #[tauri::command]
 pub(crate) fn open_activity_monitor() {
     thread::spawn(|| {
-        let _ = Command::new("/usr/bin/open").args(["-a", "Activity Monitor"]).status();
+        let _ = Command::new("/usr/bin/open")
+            .args(["-a", "Activity Monitor"])
+            .status();
     });
 }
 

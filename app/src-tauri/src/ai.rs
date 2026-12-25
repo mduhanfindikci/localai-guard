@@ -54,7 +54,11 @@ pub(crate) fn probe_port(name: &str, port: u16) -> PortStatus {
         name: name.into(),
         port,
         open,
-        latency_ms: if open { Some(start.elapsed().as_millis() as u64) } else { None },
+        latency_ms: if open {
+            Some(start.elapsed().as_millis() as u64)
+        } else {
+            None
+        },
     }
 }
 

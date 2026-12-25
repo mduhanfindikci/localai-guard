@@ -19,9 +19,22 @@ mod inner {
         static kCFTypeDictionaryKeyCallBacks: CfOpaque;
         static kCFTypeDictionaryValueCallBacks: CfOpaque;
 
-        fn CFStringCreateWithCString(alloc: *const c_void, c_str: *const c_char, encoding: u32) -> *const c_void;
-        fn CFStringGetCString(the_string: *const c_void, buffer: *mut c_char, buffer_size: isize, encoding: u32) -> bool;
-        fn CFNumberCreate(alloc: *const c_void, the_type: isize, value_ptr: *const c_void) -> *const c_void;
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            c_str: *const c_char,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFStringGetCString(
+            the_string: *const c_void,
+            buffer: *mut c_char,
+            buffer_size: isize,
+            encoding: u32,
+        ) -> bool;
+        fn CFNumberCreate(
+            alloc: *const c_void,
+            the_type: isize,
+            value_ptr: *const c_void,
+        ) -> *const c_void;
         fn CFDictionaryCreate(
             alloc: *const c_void,
             keys: *const *const c_void,
@@ -40,8 +53,16 @@ mod inner {
         fn IOHIDEventSystemClientCreate(allocator: *const c_void) -> *const c_void;
         fn IOHIDEventSystemClientSetMatching(client: *const c_void, matching: *const c_void);
         fn IOHIDEventSystemClientCopyServices(client: *const c_void) -> *const c_void;
-        fn IOHIDServiceClientCopyProperty(service: *const c_void, key: *const c_void) -> *const c_void;
-        fn IOHIDServiceClientCopyEvent(service: *const c_void, event_type: i64, options: i32, timestamp: i64) -> *const c_void;
+        fn IOHIDServiceClientCopyProperty(
+            service: *const c_void,
+            key: *const c_void,
+        ) -> *const c_void;
+        fn IOHIDServiceClientCopyEvent(
+            service: *const c_void,
+            event_type: i64,
+            options: i32,
+            timestamp: i64,
+        ) -> *const c_void;
         fn IOHIDEventGetFloatValue(event: *const c_void, field: u32) -> f64;
 
         fn IOServiceMatching(name: *const c_char) -> *const c_void;
@@ -123,7 +144,11 @@ mod inner {
             let mut conn: u32 = 0;
             let res = IOServiceOpen(service, mach_task_self_, 0, &mut conn);
             IOObjectRelease(service);
-            if res == 0 { Some(conn) } else { None }
+            if res == 0 {
+                Some(conn)
+            } else {
+                None
+            }
         }
     }
 
@@ -159,7 +184,14 @@ mod inner {
 
         input.key = fourcc(key);
         input.data8 = 9; // kSMCGetKeyInfo
-        if IOConnectCallStructMethod(conn, 2, &input as *const _ as *const c_void, size, &mut output as *mut _ as *mut c_void, &mut out_size) != 0
+        if IOConnectCallStructMethod(
+            conn,
+            2,
+            &input as *const _ as *const c_void,
+            size,
+            &mut output as *mut _ as *mut c_void,
+            &mut out_size,
+        ) != 0
             || output.result != 0
         {
             return None;
@@ -178,7 +210,14 @@ mod inner {
         let mut out_size = size;
         input.data8 = 8; // kSMCGetKeyFromIndex
         input.data32 = index;
-        if IOConnectCallStructMethod(conn, 2, &input as *const _ as *const c_void, size, &mut output as *mut _ as *mut c_void, &mut out_size) == 0
+        if IOConnectCallStructMethod(
+            conn,
+            2,
+            &input as *const _ as *const c_void,
+            size,
+            &mut output as *mut _ as *mut c_void,
+            &mut out_size,
+        ) == 0
             && output.result == 0
         {
             Some(output.key.to_be_bytes())
@@ -217,7 +256,10 @@ mod inner {
     fn ssd_display_name() -> &'static str {
         static SSD_NAME: OnceLock<String> = OnceLock::new();
         SSD_NAME.get_or_init(|| {
-            if let Ok(out) = Command::new("/usr/sbin/diskutil").args(["info", "disk0"]).output() {
+            if let Ok(out) = Command::new("/usr/sbin/diskutil")
+                .args(["info", "disk0"])
+                .output()
+            {
                 let s = String::from_utf8_lossy(&out.stdout);
                 for line in s.lines() {
                     if line.contains("Device / Media Name:") {
@@ -331,9 +373,8 @@ mod inner {
         let mut nand_temps = Vec::new();
 
         unsafe {
-            let make_cf = |s: &CStr| {
-                CFStringCreateWithCString(null(), s.as_ptr(), K_CF_STRING_ENCODING_UTF8)
-            };
+            let make_cf =
+                |s: &CStr| CFStringCreateWithCString(null(), s.as_ptr(), K_CF_STRING_ENCODING_UTF8);
             let client = IOHIDEventSystemClientCreate(null());
             if client.is_null() {
                 return (None, None);
@@ -342,9 +383,21 @@ mod inner {
             let k_usage = make_cf(c"PrimaryUsage");
             let page_val: i32 = 0xff00;
             let usage_val: i32 = 5;
-            let v_page = CFNumberCreate(null(), K_CF_NUMBER_SINT32_TYPE, &page_val as *const _ as *const c_void);
-            let v_usage = CFNumberCreate(null(), K_CF_NUMBER_SINT32_TYPE, &usage_val as *const _ as *const c_void);
-            let dict = if !k_page.is_null() && !k_usage.is_null() && !v_page.is_null() && !v_usage.is_null() {
+            let v_page = CFNumberCreate(
+                null(),
+                K_CF_NUMBER_SINT32_TYPE,
+                &page_val as *const _ as *const c_void,
+            );
+            let v_usage = CFNumberCreate(
+                null(),
+                K_CF_NUMBER_SINT32_TYPE,
+                &usage_val as *const _ as *const c_void,
+            );
+            let dict = if !k_page.is_null()
+                && !k_usage.is_null()
+                && !v_page.is_null()
+                && !v_usage.is_null()
+            {
                 let keys = [k_page, k_usage];
                 let vals = [v_page, v_usage];
                 CFDictionaryCreate(
@@ -370,11 +423,19 @@ mod inner {
                             if svc.is_null() {
                                 continue;
                             }
-                            let event = IOHIDServiceClientCopyEvent(svc, K_IOHID_EVENT_TYPE_TEMPERATURE, 0, 0);
+                            let event = IOHIDServiceClientCopyEvent(
+                                svc,
+                                K_IOHID_EVENT_TYPE_TEMPERATURE,
+                                0,
+                                0,
+                            );
                             if event.is_null() {
                                 continue;
                             }
-                            let temp = IOHIDEventGetFloatValue(event, (K_IOHID_EVENT_TYPE_TEMPERATURE as u32) << 16);
+                            let temp = IOHIDEventGetFloatValue(
+                                event,
+                                (K_IOHID_EVENT_TYPE_TEMPERATURE as u32) << 16,
+                            );
                             CFRelease(event);
                             if !temp.is_finite() || !(12.0..=115.0).contains(&temp) {
                                 continue;
@@ -382,8 +443,15 @@ mod inner {
                             let name_ref = IOHIDServiceClientCopyProperty(svc, prod_key);
                             if !name_ref.is_null() {
                                 let mut buf = [0i8; 256];
-                                if CFStringGetCString(name_ref, buf.as_mut_ptr(), buf.len() as isize, K_CF_STRING_ENCODING_UTF8) {
-                                    let name = CStr::from_ptr(buf.as_ptr()).to_string_lossy().to_lowercase();
+                                if CFStringGetCString(
+                                    name_ref,
+                                    buf.as_mut_ptr(),
+                                    buf.len() as isize,
+                                    K_CF_STRING_ENCODING_UTF8,
+                                ) {
+                                    let name = CStr::from_ptr(buf.as_ptr())
+                                        .to_string_lossy()
+                                        .to_lowercase();
                                     if name.contains("tcal") {
                                         // Skip calibration constants!
                                     } else if name.contains("nand") {
@@ -401,10 +469,18 @@ mod inner {
                 }
                 CFRelease(dict);
             }
-            if !v_usage.is_null() { CFRelease(v_usage); }
-            if !v_page.is_null() { CFRelease(v_page); }
-            if !k_usage.is_null() { CFRelease(k_usage); }
-            if !k_page.is_null() { CFRelease(k_page); }
+            if !v_usage.is_null() {
+                CFRelease(v_usage);
+            }
+            if !v_page.is_null() {
+                CFRelease(v_page);
+            }
+            if !k_usage.is_null() {
+                CFRelease(k_usage);
+            }
+            if !k_page.is_null() {
+                CFRelease(k_page);
+            }
             CFRelease(client);
         }
 
@@ -469,7 +545,11 @@ mod inner {
 
         let round1 = |v: f64| (v * 10.0).round() / 10.0;
         let avg_opt = |v: &[f64]| -> Option<f64> {
-            if v.is_empty() { None } else { Some(round1(v.iter().sum::<f64>() / v.len() as f64)) }
+            if v.is_empty() {
+                None
+            } else {
+                Some(round1(v.iter().sum::<f64>() / v.len() as f64))
+            }
         };
 
         let mut list: Vec<TempSensor> = Vec::new();
@@ -606,8 +686,12 @@ mod inner {
 #[cfg(not(target_os = "macos"))]
 mod inner {
     use crate::{FanInfo, TempSensor};
-    pub fn read_temp_sensors() -> Vec<TempSensor> { Vec::new() }
-    pub fn read_fans() -> Vec<FanInfo> { Vec::new() }
+    pub fn read_temp_sensors() -> Vec<TempSensor> {
+        Vec::new()
+    }
+    pub fn read_fans() -> Vec<FanInfo> {
+        Vec::new()
+    }
 }
 
 pub(crate) use inner::*;

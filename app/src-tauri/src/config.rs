@@ -75,7 +75,7 @@ pub(crate) struct AppConfig {
     pub(crate) bar_show_ai: bool,
     // Fan control settings
     pub(crate) active_preset_id: String,
-    pub(crate) auto_switch_mode: String,   // "off" | "ai" | "stress"
+    pub(crate) auto_switch_mode: String, // "off" | "ai" | "stress"
     pub(crate) thermal_guard_enabled: bool,
     pub(crate) thermal_guard_mode: String, // "soft" (95°C) | "balanced" (90°C) | "late" (98°C)
     pub(crate) ai_auto_cool: bool,         // legacy compatibility mirror
@@ -112,12 +112,18 @@ impl Default for AppConfig {
 
 pub(crate) fn detect_system_lang_from_str(raw: &str) -> Option<&'static str> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("c") || trimmed.eq_ignore_ascii_case("posix") {
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("c")
+        || trimmed.eq_ignore_ascii_case("posix")
+    {
         return None;
     }
     let first_token = trimmed
         .lines()
-        .map(|l| l.trim().trim_matches(|c| matches!(c, '(' | ')' | ',' | '"' | '\'')))
+        .map(|l| {
+            l.trim()
+                .trim_matches(|c| matches!(c, '(' | ')' | ',' | '"' | '\''))
+        })
         .find(|l| !l.is_empty())?;
     let lower = first_token.to_ascii_lowercase();
     if lower == "tr" || lower.starts_with("tr_") || lower.starts_with("tr-") {
@@ -172,9 +178,12 @@ impl AppConfig {
     }
 
     pub(crate) fn load() -> Self {
-        let raw = fs::read_to_string(Self::path())
-            .or_else(|_| fs::read_to_string(Self::legacy_path()));
-        let mut cfg = match raw.ok().and_then(|s| serde_json::from_str::<AppConfig>(&s).ok()) {
+        let raw =
+            fs::read_to_string(Self::path()).or_else(|_| fs::read_to_string(Self::legacy_path()));
+        let mut cfg = match raw
+            .ok()
+            .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
+        {
             Some(parsed) => parsed,
             None => AppConfig {
                 lang: detect_system_lang(),
@@ -209,7 +218,10 @@ impl AppConfig {
         let mut file = opts
             .open(&tmp)
             .map_err(|e| format!("Geçici yapılandırma dosyası oluşturulamadı: {e}"))?;
-        if let Err(e) = file.write_all(json.as_bytes()).and_then(|_| file.sync_all()) {
+        if let Err(e) = file
+            .write_all(json.as_bytes())
+            .and_then(|_| file.sync_all())
+        {
             let _ = fs::remove_file(&tmp);
             return Err(format!("Yapılandırma diske yazılamadı: {e}"));
         }
@@ -222,7 +234,11 @@ impl AppConfig {
 }
 
 pub(crate) fn sanitize_config(cfg: &mut AppConfig) {
-    cfg.lang = if cfg.lang.eq_ignore_ascii_case("en") { "en".into() } else { "tr".into() };
+    cfg.lang = if cfg.lang.eq_ignore_ascii_case("en") {
+        "en".into()
+    } else {
+        "tr".into()
+    };
     cfg.refresh_secs = cfg.refresh_secs.clamp(2, 60);
     cfg.swap_alert_gb = if cfg.swap_alert_gb.is_finite() {
         cfg.swap_alert_gb.clamp(0.0, 64.0)
@@ -262,9 +278,17 @@ pub(crate) fn sanitize_config(cfg: &mut AppConfig) {
             _ => "auto".into(),
         };
         p.fixed_rpm = p.fixed_rpm.clamp(800, 10000);
-        p.start_temp = if p.start_temp.is_finite() { p.start_temp.clamp(30.0, 80.0) } else { 52.0 };
+        p.start_temp = if p.start_temp.is_finite() {
+            p.start_temp.clamp(30.0, 80.0)
+        } else {
+            52.0
+        };
         let min_max = (p.start_temp + 5.0).min(87.0);
-        p.max_temp = if p.max_temp.is_finite() { p.max_temp.clamp(min_max, 87.0) } else { 78.0 };
+        p.max_temp = if p.max_temp.is_finite() {
+            p.max_temp.clamp(min_max, 87.0)
+        } else {
+            78.0
+        };
         if p.name.trim().is_empty() {
             p.name = "Custom".into();
         } else if p.name.chars().count() > 48 {
@@ -277,7 +301,11 @@ pub(crate) fn sanitize_config(cfg: &mut AppConfig) {
     if !cfg.presets.iter().any(|p| p.id == cfg.active_preset_id) {
         cfg.active_preset_id = "auto".into();
     }
-    if !cfg.presets.iter().any(|p| p.id == cfg.ai_cool_preset_id && p.mode != "auto") {
+    if !cfg
+        .presets
+        .iter()
+        .any(|p| p.id == cfg.ai_cool_preset_id && p.mode != "auto")
+    {
         cfg.ai_cool_preset_id = cfg
             .presets
             .iter()

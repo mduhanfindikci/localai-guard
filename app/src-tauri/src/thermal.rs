@@ -89,7 +89,8 @@ pub(crate) fn is_fan_helper_outdated() -> bool {
     else {
         return false;
     };
-    let (Ok(b_meta), Ok(i_meta)) = (fs::metadata(&bundled), fs::metadata(HELPER_INSTALL_PATH)) else {
+    let (Ok(b_meta), Ok(i_meta)) = (fs::metadata(&bundled), fs::metadata(HELPER_INSTALL_PATH))
+    else {
         return false;
     };
 
@@ -110,7 +111,13 @@ pub(crate) fn is_fan_helper_outdated() -> bool {
         return true;
     }
 
-    type HelperCacheKey = (u64, Option<std::time::SystemTime>, u64, Option<std::time::SystemTime>, u32);
+    type HelperCacheKey = (
+        u64,
+        Option<std::time::SystemTime>,
+        u64,
+        Option<std::time::SystemTime>,
+        u32,
+    );
     static CACHE: std::sync::OnceLock<Mutex<Option<(HelperCacheKey, bool)>>> =
         std::sync::OnceLock::new();
     let key: HelperCacheKey = (
@@ -147,7 +154,12 @@ pub(crate) fn is_fan_helper_ready() -> bool {
         let parent_ok = p
             .parent()
             .and_then(|d| fs::symlink_metadata(d).ok())
-            .map(|m| m.file_type().is_dir() && !m.file_type().is_symlink() && m.uid() == 0 && (m.mode() & 0o022) == 0)
+            .map(|m| {
+                m.file_type().is_dir()
+                    && !m.file_type().is_symlink()
+                    && m.uid() == 0
+                    && (m.mode() & 0o022) == 0
+            })
             .unwrap_or(false);
         if !parent_ok {
             return false;
@@ -170,7 +182,9 @@ pub(crate) fn is_fan_helper_arg_allowed(args: &[&str]) -> bool {
         ["auto", idx] => idx.parse::<u8>().is_ok_and(|i| i < 4),
         ["set", idx, rpm] => {
             idx.parse::<u8>().is_ok_and(|i| i < 4)
-                && rpm.parse::<u32>().is_ok_and(|r| (800..=10_000).contains(&r))
+                && rpm
+                    .parse::<u32>()
+                    .is_ok_and(|r| (800..=10_000).contains(&r))
         }
         _ => false,
     }
@@ -224,15 +238,21 @@ pub(crate) fn send_fan_watchdog_heartbeat() {
     let dead_child = if let Ok(mut guard) = watchdog_slot().lock() {
         let mut drop_dead = false;
         if let Some(child) = guard.as_mut() {
-            let write_failed = child
-                .stdin
-                .as_mut()
-                .is_some_and(|stdin| stdin.write_all(b"HB\n").and_then(|_| stdin.flush()).is_err());
+            let write_failed = child.stdin.as_mut().is_some_and(|stdin| {
+                stdin
+                    .write_all(b"HB\n")
+                    .and_then(|_| stdin.flush())
+                    .is_err()
+            });
             if !matches!(child.try_wait(), Ok(None)) || write_failed {
                 drop_dead = true;
             }
         }
-        if drop_dead { guard.take() } else { None }
+        if drop_dead {
+            guard.take()
+        } else {
+            None
+        }
     } else {
         None
     };
@@ -242,7 +262,10 @@ pub(crate) fn send_fan_watchdog_heartbeat() {
 }
 
 pub(crate) fn stop_fan_watchdog() {
-    let child = watchdog_slot().lock().ok().and_then(|mut guard| guard.take());
+    let child = watchdog_slot()
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
     if let Some(child) = child {
         reap_watchdog_child(child);
     }
@@ -272,7 +295,6 @@ const MAX_VALID_TEMP_C: f64 = 130.0;
 pub(crate) fn is_valid_temp_c(t: f64) -> bool {
     t.is_finite() && (MIN_VALID_TEMP_C..=MAX_VALID_TEMP_C).contains(&t)
 }
-
 
 pub(crate) fn apply_fan_auto_all() -> bool {
     if !is_fan_helper_ready() {
@@ -324,7 +346,9 @@ pub(crate) fn compute_chip_avg_temp(sensors: &[TempSensor]) -> Option<f64> {
         (None, None) => {
             let vals: Vec<f64> = sensors
                 .iter()
-                .filter(|s| (s.category == "CPU" || s.category == "GPU") && is_valid_temp_c(s.temp_c))
+                .filter(|s| {
+                    (s.category == "CPU" || s.category == "GPU") && is_valid_temp_c(s.temp_c)
+                })
                 .map(|s| s.temp_c)
                 .collect();
             if vals.is_empty() {
@@ -353,7 +377,8 @@ pub(crate) fn per_fan_guard_rpm(
     if p_max == p_min {
         return primary_floor.clamp(f_min, f_max);
     }
-    let ratio = ((primary_floor.saturating_sub(p_min)) as f64 / (p_max - p_min) as f64).clamp(0.0, 1.0);
+    let ratio =
+        ((primary_floor.saturating_sub(p_min)) as f64 / (p_max - p_min) as f64).clamp(0.0, 1.0);
     let scaled = (f_min as f64 + ratio * (f_max - f_min) as f64).round() as u32;
     scaled.clamp(f_min, f_max)
 }
@@ -385,7 +410,10 @@ pub(crate) fn evaluate_thermal_guard(
     }
 
     // Recover cleanly once valid telemetry returns
-    if matches!(state.phase, ThermalPhase::SensorFault | ThermalPhase::HelperError) {
+    if matches!(
+        state.phase,
+        ThermalPhase::SensorFault | ThermalPhase::HelperError
+    ) {
         state.phase = ThermalPhase::Normal;
         state.current_rpm = 0;
     }
@@ -624,8 +652,7 @@ pub(crate) fn plan_fan_tick(
                 .map(|(i, f)| {
                     let f_min = f.min_rpm.max(800);
                     let f_max = f.max_rpm.max(f_min.max(1200));
-                    let mut target =
-                        (f_min as f64 + ratio * (f_max - f_min) as f64).round() as u32;
+                    let mut target = (f_min as f64 + ratio * (f_max - f_min) as f64).round() as u32;
                     if let Some(floor) = guard_floor {
                         let g_rpm = per_fan_guard_rpm(
                             guard_phase,

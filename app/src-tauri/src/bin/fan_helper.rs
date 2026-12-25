@@ -104,9 +104,14 @@ struct SmcKeyData {
 
 #[derive(Debug, PartialEq, Eq)]
 enum HelperCommand {
-    Auto { fan_idx: u8 },
+    Auto {
+        fan_idx: u8,
+    },
     AutoAll,
-    Set { fan_idx: u8, req_rpm: u32 },
+    Set {
+        fan_idx: u8,
+        req_rpm: u32,
+    },
     Watch {
         expected_ppid: i32,
         heartbeat_timeout_ms: Option<u64>,
@@ -244,12 +249,11 @@ fn validate_watch_ppid(expected_ppid: i32, actual_ppid: i32) -> Result<(), Strin
 
 /// Fail-closed hardware RPM bounds validator.
 /// Refuses manual control if SMC cannot report sane model-specific min/max RPM bounds.
-fn resolve_safe_rpm_bounds(
-    hw_min: Option<u32>,
-    hw_max: Option<u32>,
-) -> Result<(u32, u32), String> {
-    let min_raw = hw_min.ok_or_else(|| "Unable to read hardware minimum RPM from AppleSMC".to_string())?;
-    let max_raw = hw_max.ok_or_else(|| "Unable to read hardware maximum RPM from AppleSMC".to_string())?;
+fn resolve_safe_rpm_bounds(hw_min: Option<u32>, hw_max: Option<u32>) -> Result<(u32, u32), String> {
+    let min_raw =
+        hw_min.ok_or_else(|| "Unable to read hardware minimum RPM from AppleSMC".to_string())?;
+    let max_raw =
+        hw_max.ok_or_else(|| "Unable to read hardware maximum RPM from AppleSMC".to_string())?;
 
     if min_raw == 0 || max_raw == 0 {
         return Err(format!(
@@ -266,11 +270,7 @@ fn resolve_safe_rpm_bounds(
     Ok((safe_min, max_raw))
 }
 
-fn clamp_target_rpm(
-    req_rpm: u32,
-    hw_min: Option<u32>,
-    hw_max: Option<u32>,
-) -> Result<u32, String> {
+fn clamp_target_rpm(req_rpm: u32, hw_min: Option<u32>, hw_max: Option<u32>) -> Result<u32, String> {
     let (safe_min, safe_max) = resolve_safe_rpm_bounds(hw_min, hw_max)?;
     Ok(req_rpm.clamp(safe_min, safe_max))
 }
@@ -787,8 +787,14 @@ mod tests {
 
         // M4 Mac mini typical bounds (1000..=4900)
         assert_eq!(clamp_target_rpm(500, Some(1000), Some(4900)).unwrap(), 1000);
-        assert_eq!(clamp_target_rpm(2000, Some(1000), Some(4900)).unwrap(), 2000);
-        assert_eq!(clamp_target_rpm(9000, Some(1000), Some(4900)).unwrap(), 4900);
+        assert_eq!(
+            clamp_target_rpm(2000, Some(1000), Some(4900)).unwrap(),
+            2000
+        );
+        assert_eq!(
+            clamp_target_rpm(9000, Some(1000), Some(4900)).unwrap(),
+            4900
+        );
 
         // Hard safety floor (800 RPM) even if hardware reports lower minimum
         assert_eq!(clamp_target_rpm(600, Some(500), Some(4000)).unwrap(), 800);
