@@ -61,6 +61,8 @@ pub struct BenchmarkResult {
     pub cpu_temp_before_c: Metric<f64>,
     pub cpu_temp_after_c: Metric<f64>,
     pub thermal_delta_c: Metric<f64>,
+    #[serde(default)]
+    pub response_preview: String,
     pub advice: Vec<OptimizationAdvice>,
 }
 
@@ -109,6 +111,7 @@ pub struct ParsedOllamaGenerateMetrics {
     pub ttft_ms: Metric<u64>,
     pub prompt_tokens: u64,
     pub eval_tokens: u64,
+    pub response_preview: String,
 }
 
 /// Pure parser for Ollama `/api/generate` (`stream: false`) response telemetry.
@@ -154,6 +157,15 @@ pub fn parse_ollama_generate_metrics(
         _ => Metric::Unavailable("TTFT zamanlaması okunamadı".into()),
     };
 
+    let response_preview = v
+        .get("response")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(600)
+        .collect();
+
     Ok(ParsedOllamaGenerateMetrics {
         gen_tps,
         prompt_tps,
@@ -161,6 +173,7 @@ pub fn parse_ollama_generate_metrics(
         ttft_ms,
         prompt_tokens: prompt_count,
         eval_tokens: eval_count,
+        response_preview,
     })
 }
 
@@ -236,82 +249,104 @@ pub fn run_benchmark(req: &BenchmarkRequest) -> Result<BenchmarkResult, String> 
     let agent = bench_agent(120);
     let started = Instant::now();
 
-    let (gen_tps, prompt_tps, load_ms, ttft_ms, prompt_tokens, eval_tokens, gpu_offload) =
-        match req.backend {
-            BenchBackend::Ollama => {
-                let mut options = serde_json::json!({
-                    "num_predict": req.num_predict.clamp(16, 4096),
-                });
-                if let Some(ctx) = req.context_length {
-                    options["num_ctx"] = serde_json::json!(ctx.clamp(512, 131_072));
-                }
-                let mut payload = serde_json::json!({
-                    "model": req.model,
-                    "prompt": req.prompt,
-                    "stream": false,
-                    "options": options,
-                });
-                if req.disable_thinking {
-                    payload["think"] = serde_json::json!(false);
-                }
-                let resp = agent
-                    .post(&format!("{base}/api/generate"))
-                    .header("Content-Type", "application/json")
-                    .send(payload.to_string())
-                    .map_err(|e| format!("Ollama /api/generate başarısız: {e}"))?;
-                let body = resp
-                    .into_body()
-                    .read_to_string()
-                    .map_err(|e| format!("Ollama yanıtı okunamadı: {e}"))?;
-                let parsed = parse_ollama_generate_metrics(&body)?;
+    let (
+        gen_tps,
+        prompt_tps,
+        load_ms,
+        ttft_ms,
+        prompt_tokens,
+        eval_tokens,
+        gpu_offload,
+        response_preview,
+    ) = match req.backend {
+        BenchBackend::Ollama => {
+            let mut options = serde_json::json!({
+                "num_predict": req.num_predict.clamp(16, 4096),
+            });
+            if let Some(ctx) = req.context_length {
+                options["num_ctx"] = serde_json::json!(ctx.clamp(512, 131_072));
+            }
+            let mut payload = serde_json::json!({
+                "model": req.model,
+                "prompt": req.prompt,
+                "stream": false,
+                "options": options,
+            });
+            if req.disable_thinking {
+                payload["think"] = serde_json::json!(false);
+            }
+            let resp = agent
+                .post(&format!("{base}/api/generate"))
+                .header("Content-Type", "application/json")
+                .send(payload.to_string())
+                .map_err(|e| format!("Ollama /api/generate başarısız: {e}"))?;
+            let body = resp
+                .into_body()
+                .read_to_string()
+                .map_err(|e| format!("Ollama yanıtı okunamadı: {e}"))?;
+            let parsed = parse_ollama_generate_metrics(&body)?;
 
-                // Query /api/ps right after generation while the model is still warm in memory
-                let gpu_pct = match agent.get(&format!("{base}/api/ps")).call() {
-                    Ok(ps_resp) => match ps_resp.into_body().read_to_string() {
-                        Ok(ps_body) => parse_ollama_ps_gpu_offload_pct(&ps_body, &req.model),
-                        Err(_) => Metric::Unavailable("/api/ps gövdesi okunamadı".into()),
-                    },
-                    Err(_) => Metric::Unavailable("/api/ps erişilemedi".into()),
-                };
-                (
-                    parsed.gen_tps,
-                    parsed.prompt_tps,
-                    parsed.load_ms,
-                    parsed.ttft_ms,
-                    parsed.prompt_tokens,
-                    parsed.eval_tokens,
-                    gpu_pct,
-                )
-            }
-            BenchBackend::OpenAiLocal => {
-                let payload = serde_json::json!({
-                    "model": req.model,
-                    "messages": [{"role": "user", "content": req.prompt}],
-                    "max_tokens": req.num_predict.clamp(16, 4096),
-                    "stream": false
-                });
-                let resp = agent
-                    .post(&format!("{base}/v1/chat/completions"))
-                    .header("Content-Type", "application/json")
-                    .send(payload.to_string())
-                    .map_err(|e| format!("Yerel OpenAI /v1/chat/completions başarısız: {e}"))?;
-                let body = resp
-                    .into_body()
-                    .read_to_string()
-                    .map_err(|e| format!("OpenAI yanıtı okunamadı: {e}"))?;
-                let elapsed_ms = started.elapsed().as_millis() as u64;
-                let (gt, pc, ec) = parse_openai_chat_metrics(&body, elapsed_ms)?;
-                (
-                    gt,
-                    Metric::Unsupported,
-                    Metric::Unsupported,
-                    Metric::Unsupported,
-                    pc,
-                    ec,
-                    Metric::Unsupported,
-                )
-            }
-        };
+            // Query /api/ps right after generation while the model is still warm in memory
+            let gpu_pct = match agent.get(&format!("{base}/api/ps")).call() {
+                Ok(ps_resp) => match ps_resp.into_body().read_to_string() {
+                    Ok(ps_body) => parse_ollama_ps_gpu_offload_pct(&ps_body, &req.model),
+                    Err(_) => Metric::Unavailable("/api/ps gövdesi okunamadı".into()),
+                },
+                Err(_) => Metric::Unavailable("/api/ps erişilemedi".into()),
+            };
+            (
+                parsed.gen_tps,
+                parsed.prompt_tps,
+                parsed.load_ms,
+                parsed.ttft_ms,
+                parsed.prompt_tokens,
+                parsed.eval_tokens,
+                gpu_pct,
+                parsed.response_preview,
+            )
+        }
+        BenchBackend::OpenAiLocal => {
+            let payload = serde_json::json!({
+                "model": req.model,
+                "messages": [{"role": "user", "content": req.prompt}],
+                "max_tokens": req.num_predict.clamp(16, 4096),
+                "stream": false
+            });
+            let resp = agent
+                .post(&format!("{base}/v1/chat/completions"))
+                .header("Content-Type", "application/json")
+                .send(payload.to_string())
+                .map_err(|e| format!("Yerel OpenAI /v1/chat/completions başarısız: {e}"))?;
+            let body = resp
+                .into_body()
+                .read_to_string()
+                .map_err(|e| format!("OpenAI yanıtı okunamadı: {e}"))?;
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            let (gt, pc, ec) = parse_openai_chat_metrics(&body, elapsed_ms)?;
+            let preview: String = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| {
+                    v.pointer("/choices/0/message/content")
+                        .and_then(|s| s.as_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_default()
+                .trim()
+                .chars()
+                .take(600)
+                .collect();
+            (
+                gt,
+                Metric::Unsupported,
+                Metric::Unsupported,
+                Metric::Unsupported,
+                pc,
+                ec,
+                Metric::Unsupported,
+                preview,
+            )
+        }
+    };
 
     let wall_time_ms = started.elapsed().as_millis() as u64;
     let mem_after = exis_macos::read_system_memory();
@@ -373,6 +408,7 @@ pub fn run_benchmark(req: &BenchmarkRequest) -> Result<BenchmarkResult, String> 
         cpu_temp_before_c: cpu_before,
         cpu_temp_after_c: cpu_after,
         thermal_delta_c: thermal_delta,
+        response_preview,
         advice,
     })
 }
@@ -489,6 +525,7 @@ mod tests {
             cpu_temp_before_c: Metric::Value(50.0),
             cpu_temp_after_c: Metric::Value(62.0),
             thermal_delta_c: Metric::Value(12.0),
+            response_preview: "Sample reply.".into(),
             advice: Vec::new(),
         };
         let cmp = compare_benchmarks(&make(20.0, 900, 500_000_000), &make(30.0, 600, 0));

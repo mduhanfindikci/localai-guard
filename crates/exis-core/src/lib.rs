@@ -6,6 +6,8 @@ pub mod metric;
 pub mod optimizer;
 pub mod path_guard;
 pub mod ref_count;
+pub mod storage;
+pub mod telemetry;
 pub mod thermal;
 pub mod transaction;
 
@@ -23,6 +25,14 @@ pub use optimizer::{
 pub use path_guard::{inspect_path, PathGuard, PathGuardError, PathInspection, ValidatedTarget};
 pub use ref_count::{
     BlobRefGraph, DeleteMode, DeletePlan, ModelBlobRef, PlannedRemovalItem, PreservedSharedItem,
+};
+pub use storage::{
+    compute_kv_comparison_matrix, AppLeftoverPlan, CacheCategoryId, CacheCategoryReport,
+    InstalledAppEntry, KvScenarioRow, LargeFileEntry, LeftoverItem, StorageCleanupResult,
+    StorageOverview,
+};
+pub use telemetry::{
+    build_sparkline_points, BatteryHealth, LaunchAgentItem, TelemetryHistory, TelemetryRingBuffer,
 };
 pub use thermal::{
     classify_legacy_helper_meta, is_fan_helper_arg_allowed, FanReading, LegacyHelperAudit,
