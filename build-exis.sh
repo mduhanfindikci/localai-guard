@@ -97,14 +97,24 @@ fi
 echo "==> [1/6] Running Rust workspace fmt, unit tests & strict clippy audit..."
 (cd "$ROOT_DIR" && cargo fmt --all -- --check && cargo test --locked --workspace && cargo clippy --locked --workspace --all-targets -- -D warnings)
 
-echo "==> [2/6] Building EXIS.app bundle (read-only mode; legacy setuid fan helper excluded)..."
+echo "==> [2/6] Building EXIS.app bundle (zero-root mode; main binary only)..."
+rm -rf "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" "$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
 # Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler
-(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app)
+(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app -- --bin exis)
 
 if [ -d "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" ]; then
   BUNDLE_APP="$ROOT_DIR/target/release/bundle/macos/$APP_NAME"
 else
   BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
+fi
+
+# Strip any non-main workspace binaries that cargo-tauri copies into Contents/MacOS before signing,
+# then verify fail-closed that ONLY `exis` remains inside Contents/MacOS.
+find "$BUNDLE_APP/Contents/MacOS" -mindepth 1 ! -name "exis" -delete
+EXTRA_BINS="$(find "$BUNDLE_APP/Contents/MacOS" -mindepth 1 ! -name "exis" -print)"
+if [ -n "$EXTRA_BINS" ]; then
+  echo "ERROR: Unexpected extra binary in $BUNDLE_APP/Contents/MacOS: $EXTRA_BINS" >&2
+  exit 1
 fi
 
 # Copy license & legal notices into EXIS.app BEFORE code signing so they are sealed by the signature
