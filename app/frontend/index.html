@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
@@ -7,486 +7,72 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- TOP BAR -->
-  <div class="topbar">
-    <div class="brand-wrap">
-      <div class="brand-logo" aria-hidden="true">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="12" cy="12" r="8.5"/>
-          <path d="M7.8 7.8l2.5 2.5M13.7 13.7l2.5 2.5M16.2 7.8l-2.5 2.5M10.3 13.7l-2.5 2.5"/>
-          <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>
-        </svg>
-      </div>
-      <span class="brand">EXIS</span>
-      <span class="chip-pill" id="chipPill">Apple Silicon</span>
-    </div>
-    <div class="nav" role="tablist" aria-label="Main Tabs">
-      <button class="nav-btn active" role="tab" aria-selected="true" aria-controls="pane-cockpit" data-tab="cockpit" id="tCockpit" data-i18n="tCockpit" data-ev="ev-1">Kokpit</button>
-      <button class="nav-btn" role="tab" aria-selected="false" aria-controls="pane-fan" data-tab="fan" id="tFan" data-i18n="tFan" data-ev="ev-2">Fan Kontrolü</button>
-      <button class="nav-btn" role="tab" aria-selected="false" aria-controls="pane-models" data-tab="models" id="tModels" data-i18n="tModels" data-ev="ev-3">Modeller</button>
-      <button class="nav-btn" role="tab" aria-selected="false" aria-controls="pane-tuning" data-tab="tuning" id="tTuning" data-i18n="tTuning" data-ev="ev-4">AI Ayarları</button>
-      <button class="nav-btn" role="tab" aria-selected="false" aria-controls="pane-debug" data-tab="debug" id="tDebug" data-i18n="tDebug" data-ev="ev-5">Debug & Rapor</button>
-      <button class="nav-btn" role="tab" aria-selected="false" aria-controls="pane-prefs" data-tab="prefs" id="tPrefs" data-i18n="tPrefs" data-ev="ev-6">Tercihler</button>
-    </div>
-  </div>
+  <div id="exis-root" class="app-shell" aria-busy="true"></div>
 
-  <!-- MAIN CONTENT -->
-  <div class="content">
-    <div id="legacyHelperStartupBanner" class="banner warn u-s13" role="alert">
-      <div>
-        <strong data-i18n="legacyHelperWarnTitle">Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Algılandı</strong>
-        <div class="muted" data-i18n="legacyHelperWarnDesc">Diskte eski setuid fan yardımcısı kurulu. EXIS güvenlik için bu ikiliyle devir yazmaz veya watchdog başlatmaz. Yalnızca fanları otomatiğe döndürebilir ve yardımcıyı kaldırabilirsiniz.</div>
-        <div class="muted" id="legacyHelperAuditMeta"></div>
-      </div>
-      <div class="u-s9">
-        <button class="btn" id="btnRestoreLegacyAutoGlobal" data-i18n="btnRestoreAuto" data-ev="ev-68">Otomatiğe Döndür</button>
-        <button class="btn danger" id="btnRemoveHelperGlobal" data-i18n="btnRemoveHelper" data-ev="ev-66">Eski Yardımcıyı Kaldır...</button>
-      </div>
-    </div>
-
-    <!-- 1. KOKPİT -->
-    <div id="pane-cockpit" class="pane active" role="tabpanel" aria-labelledby="tCockpit">
-      <div class="split">
-        <div class="col">
-          <div class="hero-grid">
-            <div class="card">
-              <div class="card-title">
-                <span data-i18n="ramTitle">Birleşik Bellek (RAM)</span>
-                <span class="badge b-cool" id="pressureBadge">Normal</span>
-              </div>
-              <div class="ram-hero-row">
-                <div class="big-num" id="ramPct">--%</div>
-                <div class="ram-detail-stack">
-                  <div class="ram-detail-main" id="ramDetail">-- / -- GB</div>
-                  <div class="ram-detail-sub" id="ramFreeDetail">--</div>
-                </div>
-              </div>
-              <svg class="chart" id="ramChart" viewBox="0 0 300 44" preserveAspectRatio="none"></svg>
-              <div class="row u-s1">
-                <span class="muted">Swap: <strong id="swapVal" class="u-s2">0 MB</strong></span>
-                <span class="muted">GPU Max: <strong id="gpuVal" class="u-s2">-- GB</strong></span>
-                <span class="muted">CPU: <strong id="cpuVal" class="u-s2">--%</strong></span>
-              </div>
-              <div class="row u-s1" id="gpuLiveRow">
-                <span class="muted">GPU: <strong id="gpuUtilVal" class="u-s2">—</strong></span>
-                <span class="muted">Unified GPU: <strong id="gpuUnifiedMemVal" class="u-s2">—</strong></span>
-                <span class="muted" id="gpuUpdatedVal">—</span>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-title">
-                <span data-i18n="tempTitle">Çip Sıcaklığı</span>
-                <span class="muted" id="gpuTempMini">GPU: --</span>
-              </div>
-              <div class="temp-box">
-                <div class="temp-num" id="bigTemp">--°C</div>
-                <div class="temp-state b-cool" id="tempState">Serin</div>
-                <div class="muted u-s3" id="ssdMini">SSD: -- GB</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- FAN SUMMARY -->
-          <div class="card">
-            <div class="card-title">
-              <span data-i18n="fanTitle">Fan & Soğutma</span>
-              <span class="muted" id="fanRange">-- — -- RPM</span>
-            </div>
-            <div class="row u-s4">
-              <div class="u-s5">
-                <svg class="ico-lg u-s6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <circle cx="12" cy="12" r="2.2"/>
-                  <path d="M12 9.8C12 6 15.5 3.5 17 5s-1 5-3 6M14.2 12c3.8 0 6.3 3.5 4.8 5s-5-1-6-3M12 14.2c0 3.8-3.5 6.3-5 4.8s1-5 3-6M9.8 12C6 12 3.5 8.5 5 7s5 1 6 3"/>
-                </svg>
-                <strong id="fanName">Exhaust</strong>
-                <span id="fanRpm" class="u-s7">-- RPM</span>
-              </div>
-              <span class="badge b-norm" id="fanModeBadge">Otomatik</span>
-            </div>
-            <div class="row u-s8">
-              <span class="muted"><span data-i18n="lblCockpitAutoSwitch">Otomatik Geçiş</span>: <strong id="cockpitAutoSwitch" class="u-s2">—</strong></span>
-              <span class="muted"><span data-i18n="lblCockpitThermal">Termal Koruma</span>: <strong id="cockpitThermalGuard" class="u-s2">—</strong></span>
-            </div>
-          </div>
-
-          <!-- AI ENGINES & CLEAN MEMORY -->
-          <div class="card">
-            <div class="card-title">
-              <span data-i18n="enginesTitle">Yerel AI Motorları & Bellek Yönetimi</span>
-              <div class="u-s9">
-                <button class="btn btn-sm" id="unloadBtn" data-i18n="btnUnload" data-ev="ev-7">AI Modelini Temizle</button>
-                <button class="btn primary btn-sm" id="cleanMemBtn" data-i18n="btnCleanMem" data-ev="ev-8">Belleği Temizle</button>
-              </div>
-            </div>
-            <div id="enginesList" class="muted" data-i18n="scanning">Taranıyor...</div>
-            <div class="muted u-s10" id="cleanFeedback" role="status" aria-live="polite"></div>
-          </div>
-
-          <!-- TOP APPS -->
-          <div class="card u-s11">
-            <div class="card-title">
-              <span data-i18n="topAppsTitle">En Çok RAM Kullanan Uygulamalar</span>
-              <span class="muted" id="cleanPreviewNote">Sistem gizli</span>
-            </div>
-            <div id="topAppsList"></div>
-          </div>
-        </div>
-
-        <!-- RIGHT: LIVE SENSOR TABLE -->
-        <div class="col">
-          <div class="card sensor-card">
-            <div class="card-title">
-              <span data-i18n="sensorsTitle">Sıcaklık Sensörleri</span>
-              <span class="muted" id="sensorCount">0</span>
-            </div>
-            <div class="sensor-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th data-i18n="colSensor">Sensör</th>
-                    <th class="num" id="colTempUnit">Değer °C</th>
-                  </tr>
-                </thead>
-                <tbody id="sensorBody">
-                  <tr><td colspan="2" class="muted u-s12" data-i18n="readingSensors">Sensörler okunuyor...</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 2. FAN KONTROLÜ -->
-    <div id="pane-fan" class="pane" role="tabpanel" aria-labelledby="tFan">
-      <div id="fanSafetyBanner" class="banner warn u-s13">
-        <div id="fanSafetyBannerText"></div>
-      </div>
-
-      <div id="fanlessBanner" class="banner u-s13">
-        <div>
-          <strong data-i18n="fanlessTitle">Fansız Mac Modeli (Pasif Soğutma)</strong>
-          <div class="muted" data-i18n="fanlessDesc">Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.</div>
-        </div>
-      </div>
-
-      <div id="fanHelperBanner" class="banner">
-        <div>
-          <strong data-i18n="fanReadOnlyTitle">Fan Kontrolü Salt-Okunur Modda (Güvenlik Koruması)</strong>
-          <div class="muted" data-i18n="fanReadOnlyDesc">Eski setuid yardımcı kurulumu ve tüm devir yazma (set/watch) yolları güvenlik gereği tüm katmanlarda kapatılmıştır. Kalıcı çözüm olan Apple Developer ID imzalı SMAppService + XPC servisi hazır olana kadar canlı sıcaklık ve RPM izleme salt-okunur çalışır.</div>
-        </div>
-        <span class="badge b-norm" data-i18n="badgeReadOnly">Salt-Okunur</span>
-      </div>
-
-      <div id="fanLegacyBanner" class="banner warn u-s13" role="alert">
-        <div>
-          <strong data-i18n="legacyHelperWarnTitle">Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Algılandı</strong>
-          <div class="muted" id="fanLegacyAuditMeta"></div>
-        </div>
-        <div class="u-s9">
-          <button class="btn" id="btnRestoreLegacyAutoFan" data-i18n="btnRestoreAuto" data-ev="ev-70">Otomatiğe Döndür</button>
-          <button class="btn danger" id="btnRemoveHelper" data-i18n="btnRemoveHelper" data-ev="ev-31">Eski Yardımcıyı Kaldır...</button>
-        </div>
-      </div>
-
-      <div class="split">
-        <div class="col">
-          <div class="card">
-            <div class="card-title">
-              <span data-i18n="fanEditorTitle">Fan İzleme (Salt-Okunur)</span>
-              <div class="u-s14">
-                <span class="badge b-norm" id="customLiveBadge" data-i18n="badgeReadOnly">Salt-Okunur</span>
-                <span class="muted" id="fanEditorRange">--</span>
-              </div>
-            </div>
-
-            <div class="muted u-s28" data-i18n-html="fanReadOnlyDetailsHtml">
-              • Canlı fan devri ve tüm AppleSMC / IOKit sıcaklık sensörleri yönetici izni olmadan okunur.<br/>
-              • Manuel RPM ayarı ve özel eğri yazma, Apple Developer ID imzalı <strong>SMAppService + XPC</strong> mimarisiyle (Team ID &amp; Bundle ID doğrulamalı) yeniden açılacaktır.
-            </div>
-            <div class="muted u-s10" id="fanMsg" role="status" aria-live="polite"></div>
-          </div>
-        </div>
-
-        <div class="col">
-          <div class="card">
-            <div class="card-title">
-              <span data-i18n="hwSafetyTitle">Donanım Güvenliği</span>
-            </div>
-            <div class="muted u-s28" data-i18n-html="hwSafetyHtml">
-              • EXIS şu an hiçbir AppleSMC fan yazma (<code>set</code> / <code>watch</code>) komutu çalıştırmaz.<br/>
-              • Diskte eski bir <code>setuid</code> yardımcı (<code>4750</code> / <code>4755</code>) algılanırsa yalnızca <strong>Otomatiğe Döndür</strong> ve onaylı <strong>Eski Yardımcıyı Kaldır</strong> eylemleri sunulur.<br/>
-              • Kalıcı mimari tasarımı: <code>docs/SECURITY_DAEMON_RFC.md</code> (SMAppService + XPC).
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 3. MODELLER -->
-    <div id="pane-models" class="pane" role="tabpanel" aria-labelledby="tModels">
-      <div class="card u-s11">
-        <div class="card-title">
-          <span data-i18n="unifiedModelsTitle">Birleşik Model Envanteri (Ollama, LM Studio, MLX / HF, GGUF)</span>
-          <div class="row-actions">
-            <span class="badge b-norm" id="unifiedDiskBadge">--</span>
-            <button class="btn btn-sm" id="btnRefreshUnified" data-i18n="btnRefresh" data-ev="ev-71">Yenile</button>
-          </div>
-        </div>
-        <div id="unifiedModelsList" class="muted" data-i18n="scanning">Taranıyor...</div>
-        <div id="modelPathInspector" class="modal-box u-s10" aria-live="polite"></div>
-      </div>
-
-      <div class="split u-s11">
-        <div class="col">
-          <div class="card">
-            <div class="card-title">
-              <span data-i18n="fitTitle">Genel Boyut Rehberi (Q4)</span>
-              <span class="badge b-norm" id="effFreeBadge" title="">--</span>
-            </div>
-            <div id="tierList"></div>
-          </div>
-          <div class="card u-s11">
-            <div class="card-title">
-              <span data-i18n="installedTitle">Kurulu Ollama Modelleri</span>
-              <button class="btn btn-sm" data-i18n="btnRefresh" data-ev="ev-32">Yenile</button>
-            </div>
-            <div id="installedList" class="muted" data-i18n="scanning">Taranıyor...</div>
-          </div>
-        </div>
-
-        <div class="col">
-          <div class="card u-s11">
-            <div class="card-title">
-              <span data-i18n="catalogTitle">Popüler Yerel AI Modelleri (Bu Mac'e Uygunluk)</span>
-              <span class="muted">Q4_K_M</span>
-            </div>
-            <div id="catalogList"></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 4. AI AYARLARI -->
-    <div id="pane-tuning" class="pane" role="tabpanel" aria-labelledby="tTuning">
-      <div class="split">
-        <div class="col">
-          <div class="card">
-            <div class="card-title" data-i18n="tuningTitle">Ollama Bellek & Hız Optimizasyonu</div>
-            <div class="row">
-              <div><strong data-i18n="lblFlashAttn">Flash Attention</strong><div class="muted" data-i18n="descFlashAttn">Uzun bağlamda daha hızlı yanıt ve daha düşük VRAM</div></div>
-              <input type="checkbox" id="flashAttn" />
-            </div>
-            <div class="row">
-              <div><strong data-i18n="lblKvCache">KV Cache Tipi</strong><div class="muted" data-i18n="descKvCache">q8_0 kalite kaybı olmadan yaklaşık %35 RAM tasarrufu sağlar</div></div>
-              <select id="kvCache">
-                <option value="f16" data-i18n="optKvF16">f16 (Varsayılan)</option>
-                <option value="q8_0" data-i18n="optKvQ8">q8_0 (Önerilen · 16 GB Mac)</option>
-                <option value="q4_0" data-i18n="optKvQ4">q4_0 (Maksimum Tasarruf)</option>
-              </select>
-            </div>
-            <div class="row">
-              <div><strong data-i18n="lblKeepAlive">Model Bellekte Kalma (Keep-Alive)</strong><div class="muted" data-i18n="descKeepAlive">İş bittikten sonra model RAM'de ne kadar tutulsun</div></div>
-              <select id="keepAlive">
-                <option value="0" data-i18n="optKa0">0 (Hemen İndir)</option>
-                <option value="5m" data-i18n="optKa5">5 dakika</option>
-                <option value="15m" data-i18n="optKa15">15 dakika</option>
-                <option value="30m" data-i18n="optKa30">30 dakika</option>
-              </select>
-            </div>
-            <div class="row">
-              <div><strong data-i18n="lblMaxModels">Aynı Anda Yüklü Maks. Model</strong><div class="muted" data-i18n="descMaxModels">16 GB Mac için 1 önerilir</div></div>
-              <select id="maxModels">
-                <option value="1" data-i18n="optM1">1 model</option>
-                <option value="2" data-i18n="optM2">2 model</option>
-                <option value="3" data-i18n="optM3">3 model</option>
-              </select>
-            </div>
-            <div class="row">
-              <div><strong data-i18n="lblNumParallel">Paralel İstek Sayısı</strong><div class="muted" data-i18n="descNumParallel">Tek kullanıcı için 1 en düşük bellek kullanımını verir</div></div>
-              <select id="numParallel"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select>
-            </div>
-            <div class="u-s29">
-              <button class="btn primary" data-i18n="btnSaveRestart" data-ev="ev-33">Kaydet ve Ollama'yı Yeniden Başlat</button>
-              <button class="btn" data-i18n="btnSaveOnly" data-ev="ev-34">Sadece Kaydet</button>
-              <button class="btn" id="btnRestoreOllamaPlist" disabled data-i18n="btnRestorePlist" data-ev="ev-67">Geri Al</button>
-            </div>
-            <div class="muted u-s30" id="tuningMsg" role="status" aria-live="polite"></div>
-          </div>
-        </div>
-
-        <div class="col">
-          <div class="card">
-            <div class="card-title" data-i18n="serviceCtrlTitle">Ollama Servis Kontrolü</div>
-            <div class="u-s31">
-              <button class="btn" data-i18n="btnStart" data-ev="ev-35">Başlat</button>
-              <button class="btn" data-i18n="btnRestart" data-ev="ev-36">Yeniden Başlat</button>
-              <button class="btn danger" data-i18n="btnStop" data-ev="ev-37">Durdur</button>
-            </div>
-          </div>
-          <div class="card u-s11">
-            <div class="card-title" data-i18n="envVerifyTitle">Aktif Ortam Değişkenleri (Canlı Doğrulama)</div>
-            <pre class="report" id="envVerify">...</pre>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 5. DEBUG & RAPOR -->
-    <div id="pane-debug" class="pane" role="tabpanel" aria-labelledby="tDebug">
-      <div class="split">
-        <div class="col">
-          <div class="card">
-            <div class="card-title">
-              <span data-i18n="portScannerTitle">Canlı Yerel AI Port & Gecikme Tarayıcı</span>
-              <button class="btn btn-sm" data-i18n="btnScan" data-ev="ev-38">Tara</button>
-            </div>
-            <div id="portList"></div>
-          </div>
-          <div class="card">
-            <div class="card-title" data-i18n="sysToolsTitle">Sistem Araçları</div>
-            <div class="u-s32">
-              <button class="btn" data-i18n="btnActivityMonitor" data-ev="ev-39">Etkinlik Monitörünü Aç</button>
-              <button class="btn primary" data-i18n="btnCopyReport" data-ev="ev-40">Ayrıntılı Raporu Kopyala</button>
-            </div>
-            <div class="muted u-s10" id="copyMsg" role="status" aria-live="polite"></div>
-          </div>
-        </div>
-        <div class="col">
-          <div class="card u-s33">
-            <div class="card-title">
-              <span data-i18n="diagReportTitle">Ayrıntılı Sistem & Yerel AI Durum Raporu</span>
-              <span class="badge b-cool" id="reportHealth">Sağlıklı</span>
-            </div>
-            <pre class="report u-s11" id="debugReport">...</pre>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 6. TERCİHLER -->
-    <div id="pane-prefs" class="pane" role="tabpanel" aria-labelledby="tPrefs">
-      <div class="subtabs">
-        <button class="subtab active" data-i18n="subGeneral" data-ev="ev-41">Genel</button>
-        <button class="subtab" data-i18n="subSensors" data-ev="ev-42">T° Sensörler</button>
-        <button class="subtab" data-i18n="subMenuBar" data-ev="ev-43">Menü Çubuğu Gösterimi</button>
-      </div>
-
-      <div id="pref-genel" class="subpane active">
-        <div class="card u-s34">
-          <div class="row"><span data-i18n="prefAutoStart">Sistemle birlikte otomatik olarak başlat</span><input type="checkbox" id="pAutoStart" data-ev="ev-44" /></div>
-          <div class="row"><span data-i18n="prefDock">Dock'ta uygulama simgesini göster</span><input type="checkbox" id="pDock" data-ev="ev-45" /></div>
-          <div class="row"><span data-i18n="prefHideSys">macOS sistem süreçlerini listeden gizle</span><input type="checkbox" id="pHideSys" data-ev="ev-46" /></div>
-          <div class="row">
-            <span data-i18n="prefTheme">Görünüm (Tema)</span>
-            <select id="pTheme" data-ev="ev-47">
-              <option value="system" data-i18n="optThemeSystem">Sistem (macOS Açık / Koyu)</option>
-              <option value="dark" data-i18n="optThemeDark">Koyu (Graphite)</option>
-              <option value="light" data-i18n="optThemeLight">Açık (Light)</option>
-            </select>
-          </div>
-          <div class="row">
-            <span data-i18n="prefRefresh">Yenileme sıklığı</span>
-            <select id="pRefresh" data-ev="ev-48">
-              <option value="2" data-i18n="optRef2">2 saniye (Canlı)</option>
-              <option value="3" data-i18n="optRef3">3 saniye (Dengeli)</option>
-              <option value="5" data-i18n="optRef5">5 saniye</option>
-              <option value="10" data-i18n="optRef10">10 saniye (Pil Dostu)</option>
-            </select>
-          </div>
-          <div class="row">
-            <span data-i18n="prefSwap">Swap uyarı eşiği</span>
-            <select id="pSwap" data-ev="ev-49">
-              <option value="1">1.0 GB</option>
-              <option value="1.5">1.5 GB</option>
-              <option value="3">3.0 GB</option>
-              <option value="0" data-i18n="optOff">Kapalı</option>
-            </select>
-          </div>
-          <div class="row">
-            <span data-i18n="prefLang">Dil / Language</span>
-            <select id="pLang" data-ev="ev-50"><option value="tr">Türkçe (Turkish)</option><option value="en">English</option></select>
-          </div>
-          <div class="muted u-s35" data-i18n-html="prefShortcutsHtml">
-            Klavye kısayolları: <strong>⌘1–6</strong> Sekmeler · <strong>⌘R</strong> Yenile · <strong>⌘,</strong> Tercihler · <strong>⌘W</strong> Menü çubuğuna gizle
-          </div>
-          <div class="muted u-s35" id="prefVersionInfo">EXIS</div>
-        </div>
-      </div>
-
-      <div id="pref-sensor" class="subpane">
-        <div class="card u-s34">
-          <div class="row"><span data-i18n="prefFahr">Fahrenheit (°F) sıcaklık ölçeğini kullan</span><input type="checkbox" id="pFahr" data-ev="ev-51" /></div>
-          <div class="row"><span data-i18n="prefPrecise">Hassas ondalık değer göster (örn. 45.4°C)</span><input type="checkbox" id="pPrecise" data-ev="ev-52" /></div>
-          <div class="muted u-s30" data-i18n="prefSensorNote">Sıcaklık sensörleri doğrudan AppleSMC donanım kayıtlarından ve IOKit üzerinden salt-okunur okunur.</div>
-        </div>
-      </div>
-
-      <div id="pref-menubar" class="subpane">
-        <div class="card u-s34">
-          <div class="row"><span data-i18n="prefBarRam">Üst çubukta RAM yüzdesini göster (örn. 54%)</span><input type="checkbox" id="pBarRam" data-ev="ev-53" /></div>
-          <div class="row"><span data-i18n="prefBarTemp">Üst çubukta CPU sıcaklığını göster (örn. 46°C)</span><input type="checkbox" id="pBarTemp" data-ev="ev-54" /></div>
-          <div class="row"><span data-i18n="prefBarFan">Üst çubukta Fan devrini göster (örn. 1000rpm)</span><input type="checkbox" id="pBarFan" data-ev="ev-55" /></div>
-          <div class="row"><span data-i18n="prefBarAi">Üst çubukta aktif AI model sayısını göster (örn. 1 AI)</span><input type="checkbox" id="pBarAi" data-ev="ev-56" /></div>
-          <div class="muted u-s30" data-i18n-html="prefBarNoteHtml">Üst çubuk simgesine <strong>sol tıklayarak</strong> pencereyi açıp gizleyebilir, <strong>sağ tıklayarak</strong> fan profillerine, bellek temizliğine ve Çıkış seçeneğine ulaşabilirsin.</div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- BOTTOM BAR -->
-  <div class="bottombar">
-    <div class="muted"><span class="live-dot"></span><span id="liveStatus">...</span></div>
-    <div class="u-s36">
-      <button class="btn btn-sm" id="btnHide" data-i18n="btnHide" data-ev="ev-57">Menü çubuğuna gizle</button>
-      <button class="btn btn-sm" id="btnPrefs" data-i18n="btnPrefs" data-ev="ev-58">Tercihler...</button>
-    </div>
-  </div>
-
-  <!-- MODAL 1: HIG SELECTIVE MEMORY CLEAN CONFIRMATION -->
+  <!-- MODAL 1: SELECTIVE MEMORY CLEAN (UNCHECKED DEFAULTS) -->
   <div id="cleanModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cleanModalTitle">
     <div class="modal">
-      <h3 id="cleanModalTitle" data-i18n="cleanModalTitle">Belleği Temizle</h3>
-      <p data-i18n="cleanModalDesc">Kapatmak istediğin arka plan uygulamalarını seç. Uygulamalar verilerini koruyacak şekilde normal kapatma (Quit) sinyaliyle kapatılır.</p>
+      <h3 id="cleanModalTitle">Belleği Temizle</h3>
+      <p class="muted" id="cleanModalDesc">Kapatılacak uygulamaları seçin. Varsayılan olarak hiçbir uygulama seçili değildir.</p>
       <div class="modal-box" id="cleanModalList"></div>
-      <label class="u-s15">
+      <label class="chk-row">
         <input type="checkbox" id="cleanUnloadModels" />
-        <span data-i18n="cleanUnloadChk">Aktif yerel AI modellerini de bellekten temizle</span>
+        <span id="cleanUnloadLbl">Aktif yerel AI modellerini de bellekten indir</span>
       </label>
       <div class="modal-actions">
-        <button class="btn" data-i18n="btnCancel" data-ev="ev-59">İptal</button>
-        <button class="btn primary" data-i18n="btnConfirmClean" data-ev="ev-60">Seçilenleri Kapat ve Temizle</button>
+        <button type="button" class="btn" data-action="close-modals">İptal</button>
+        <button type="button" class="btn primary" data-action="confirm-clean">Seçilenleri Kapat ve Temizle</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 2: EXPLICIT LEGACY HELPER REMOVAL CONFIRMATION -->
+  <!-- MODAL 2: LEGACY 4750 FAN HELPER REMOVAL -->
   <div id="removeHelperModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="removeHelperTitle">
     <div class="modal">
-      <h3 id="removeHelperTitle" data-i18n="removeHelperTitle">Eski Fan Yardımcısını Kaldır</h3>
-      <p data-i18n="removeHelperDesc">Doğrulanmış sabit yoldaki eski setuid yardımcısı kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.</p>
-      <div class="modal-box u-s37" id="removeHelperDetails"></div>
+      <h3 id="removeHelperTitle">Eski Fan Yardımcısını Kaldır</h3>
+      <p class="muted" id="removeHelperDesc">Doğrulanmış sabit yoldaki eski setuid yardımcısı kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.</p>
+      <div class="modal-box" id="removeHelperDetails"></div>
       <div class="modal-actions">
-        <button class="btn" data-i18n="btnCancel" data-ev="ev-61">İptal</button>
-        <button class="btn danger" id="btnConfirmRemoveHelper" data-i18n="btnConfirmRemoveHelper" data-ev="ev-62">Onayla ve Kaldır</button>
+        <button type="button" class="btn" data-action="close-modals">İptal</button>
+        <button type="button" class="btn danger" data-action="confirm-remove-helper">Onayla ve Kaldır</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 3: SAFE / CLEAN MODEL DELETE CONFIRMATION -->
+  <!-- MODAL 3: SAFE / DOUBLE-CONFIRMED CLEAN MODEL DELETE -->
   <div id="modelDeleteModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modelDeleteTitle">
     <div class="modal">
-      <h3 id="modelDeleteTitle" data-i18n="modelDeleteTitle">Model Silme Onayı</h3>
-      <p id="modelDeleteDesc"></p>
-      <div class="modal-box u-s37" id="modelDeletePlanBox"></div>
-      <label class="u-s15" id="modelDeleteSecondWrap">
+      <h3 id="modelDeleteTitle">Model Silme Onayı</h3>
+      <p class="muted" id="modelDeleteDesc"></p>
+      <div class="modal-box" id="modelDeletePlanBox"></div>
+      <label class="chk-row" id="modelDeleteSecondWrap">
         <input type="checkbox" id="modelDeleteSecondChk" />
-        <span data-i18n="modelDeleteSecondConfirm">Kalıcı ve artıksız silmeyi ikinci kez onaylıyorum (paylaşılan dosyalar korunur)</span>
+        <span id="modelDeleteSecondLbl">Kalıcı ve artıksız silmeyi ikinci kez onaylıyorum (paylaşılan blob'lar korunur)</span>
       </label>
       <div class="modal-actions">
-        <button class="btn" data-i18n="btnCancel" data-ev="ev-72">İptal</button>
-        <button class="btn danger" id="btnConfirmModelDelete" data-i18n="btnConfirmModelDelete" data-ev="ev-73">Onayla ve Sil</button>
+        <button type="button" class="btn" data-action="close-modals">İptal</button>
+        <button type="button" class="btn danger" data-action="confirm-model-delete">Onayla ve Sil</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: ZERO-LEFTOVER EXIS UNINSTALLER -->
+  <div id="uninstallModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="uninstallTitle">
+    <div class="modal">
+      <h3 id="uninstallTitle">EXIS'i Tamamen Kaldır (Sıfır Artık)</h3>
+      <p class="muted" id="uninstallDesc">Kullanıcının AI modelleri ve Ollama/LM Studio kurulumları korunur; yalnızca EXIS dosyaları kaldırılır.</p>
+      <div class="modal-box" id="uninstallPlanBox"></div>
+      <label class="chk-row">
+        <input type="checkbox" id="uninstallRestoreTx" checked />
+        <span>EXIS'in dokunduğu Ollama/AI ayarlarını orijinal yedeklerden geri yükle</span>
+      </label>
+      <label class="chk-row">
+        <input type="checkbox" id="uninstallRemoveApp" />
+        <span>/Applications/EXIS.app paketini de macOS Çöp Kutusu'na taşı</span>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn" data-action="close-modals">İptal</button>
+        <button type="button" class="btn danger" data-action="confirm-uninstall">Onayla ve EXIS'i Kaldır</button>
       </div>
     </div>
   </div>

@@ -63,6 +63,7 @@ pub(crate) fn default_presets() -> Vec<FanPreset> {
 #[serde(default)]
 pub(crate) struct AppConfig {
     pub(crate) lang: String,
+    pub(crate) onboarding_seen: bool,
     pub(crate) refresh_secs: u64,
     pub(crate) swap_alert_gb: f64,
     pub(crate) hide_system_procs: bool,
@@ -88,6 +89,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             lang: "tr".into(),
+            onboarding_seen: false,
             refresh_secs: 3,
             swap_alert_gb: 1.5,
             hide_system_procs: true,

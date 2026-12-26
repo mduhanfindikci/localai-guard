@@ -706,6 +706,7 @@ dependencies = [
  "exis-core",
  "exis-macos",
  "exis-providers",
+ "exis-ui",
  "serde",
  "serde_json",
  "sysinfo",
@@ -755,6 +756,17 @@ dependencies = [
  "serde_json",
  "ureq",
  "walkdir",
+]
+
+[[package]]
+name = "exis-ui"
+version = "2.5.1"
+dependencies = [
+ "exis-bench",
+ "exis-core",
+ "exis-providers",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

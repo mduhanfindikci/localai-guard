@@ -1071,6 +1071,226 @@ pub(crate) async fn restore_all_transactions(
     .map_err(|e| format!("Tüm ayarlar orijinale döndürülemedi: {e}"))?
 }
 
+#[derive(Deserialize)]
+pub(crate) struct RenderUiRequest {
+    pub(crate) active_tab: String,
+    pub(crate) show_onboarding: bool,
+    pub(crate) loading: bool,
+    pub(crate) error_message: Option<String>,
+    pub(crate) selected_model_idx: Option<usize>,
+    pub(crate) inventory: Option<exis_providers::UnifiedModelInventory>,
+    pub(crate) fit_diagnosis: Option<exis_core::ModelFitDiagnosis>,
+    pub(crate) bench_before: Option<exis_bench::BenchmarkResult>,
+    pub(crate) bench_after: Option<exis_bench::BenchmarkResult>,
+    pub(crate) pending_diff: Option<exis_core::ConfigDiff>,
+    pub(crate) status_message: Option<String>,
+    pub(crate) theme: Option<String>,
+    pub(crate) force_refresh: Option<bool>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct RenderUiResponse {
+    pub(crate) html: String,
+    pub(crate) snapshot: SystemSnapshot,
+}
+
+fn build_debug_report_text(snap: &SystemSnapshot) -> String {
+    let mem_line = match &snap.memory_metric {
+        Metric::Value(m) => format!(
+            "{:.1}% ({} / {}, Free: {}, Swap: {})",
+            m.used_pct,
+            exis_ui::fmt_bytes(m.used_bytes),
+            exis_ui::fmt_bytes(m.total_bytes),
+            exis_ui::fmt_bytes(m.available_bytes),
+            exis_ui::fmt_bytes(m.swap_used_bytes)
+        ),
+        _ => "Unavailable".into(),
+    };
+    let gpu_budget = snap
+        .gpu_budget_metric
+        .copied_value()
+        .map(exis_ui::fmt_bytes)
+        .unwrap_or_else(|| "Unavailable".into());
+    format!(
+        "=== EXIS v{} DIAGNOSTIC REPORT ===\nHardware : {} ({}) · macOS {}\nMemory   : {} [Pressure: {}]\nMetal GPU: {} (Working Set Budget: {})\nStorage  : {} free / {}\nFans     : {} ({})\nLegacyHelper: {} ({})\n",
+        env!("CARGO_PKG_VERSION"),
+        snap.chip_name,
+        snap.model_id,
+        snap.os_version,
+        mem_line,
+        snap.mem_pressure,
+        snap.gpu_model,
+        gpu_budget,
+        exis_ui::fmt_bytes(snap.ssd_avail),
+        exis_ui::fmt_bytes(snap.ssd_total),
+        snap.fans.len(),
+        if snap.fans.is_empty() { "Passive / Fanless" } else { "Active (Read-Only)" },
+        snap.legacy_fan_helper.present,
+        snap.legacy_fan_helper.status_code,
+    )
+}
+
+#[tauri::command]
+pub(crate) async fn render_exis_ui(
+    state: State<'_, AppState>,
+    req: RenderUiRequest,
+) -> Result<RenderUiResponse, String> {
+    let cfg = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let safe = state.safety_override.load(Ordering::Relaxed);
+    let boost = state.ai_boost_active.load(Ordering::Relaxed);
+    let t_state = ThermalPhase::from_u8(state.thermal_phase.load(Ordering::Relaxed))
+        .as_str()
+        .to_string();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let snap = collect_snapshot_with_options(
+            &cfg,
+            safe,
+            boost,
+            t_state,
+            req.force_refresh.unwrap_or(false),
+        );
+        let debug_report = build_debug_report_text(&snap);
+        let tuning = get_ollama_tuning_impl();
+        let journal = default_tx_engine()
+            .and_then(|e| e.list_entries())
+            .unwrap_or_default();
+
+        let cloud_savings = req
+            .bench_after
+            .as_ref()
+            .or(req.bench_before.as_ref())
+            .map(|b| {
+                exis_core::estimate_cloud_savings(&exis_core::CloudSavingsInput {
+                    local_input_tokens: b.prompt_tokens,
+                    local_output_tokens: b.eval_tokens,
+                    cloud_input_usd_per_1m: 3.0,
+                    cloud_output_usd_per_1m: 15.0,
+                })
+            });
+
+        let ui_snap = exis_ui::UiSnapshotSummary {
+            chip_name: snap.chip_name.clone(),
+            memory: snap.memory_metric.clone(),
+            gpu_budget_bytes: snap.gpu_budget_metric.clone(),
+            gpu_utilization_pct: snap.gpu_utilization_metric.clone().map(f64::from),
+            cpu_temp_c: snap.cpu_temp_metric.clone(),
+            gpu_temp_c: snap.gpu_temp_metric.clone(),
+            mem_pressure: snap.mem_pressure.clone(),
+            ssd_avail_bytes: snap.ssd_avail,
+            ssd_total_bytes: snap.ssd_total,
+            fans: snap.fans.clone(),
+            sensors: snap.sensors.clone(),
+            legacy_helper: snap.legacy_fan_helper.clone(),
+            engines: snap
+                .engines
+                .iter()
+                .map(|e| exis_ui::UiEngineItem {
+                    name: e.name.clone(),
+                    detail: e.detail.clone(),
+                    active: e.active_workload,
+                })
+                .collect(),
+            loaded_models: snap
+                .ollama_loaded
+                .iter()
+                .map(|m| (m.name.clone(), m.size))
+                .collect(),
+            top_procs: snap
+                .top_procs
+                .iter()
+                .map(|p| exis_ui::UiProcItem {
+                    name: p.name.clone(),
+                    mem_bytes: p.mem_bytes,
+                    can_close: p.can_close,
+                })
+                .collect(),
+            cleanable_apps: snap
+                .cleanable_apps
+                .iter()
+                .map(|p| exis_ui::UiProcItem {
+                    name: p.name.clone(),
+                    mem_bytes: p.mem_bytes,
+                    can_close: p.can_close,
+                })
+                .collect(),
+            ports: snap
+                .ports
+                .iter()
+                .map(|p| exis_ui::UiPortItem {
+                    name: p.name.clone(),
+                    port: p.port,
+                    open: p.open,
+                    latency_ms: p.latency_ms.unwrap_or(0),
+                })
+                .collect(),
+            launch_at_login: snap.launch_at_login,
+            debug_report,
+            updated_time_str: String::new(),
+        };
+
+        let load_state = if req.loading {
+            exis_ui::LoadState::Loading
+        } else if let Some(err) = req.error_message {
+            exis_ui::LoadState::Error(err)
+        } else {
+            exis_ui::LoadState::Ready
+        };
+
+        let ui_input = exis_ui::UiRenderInput {
+            lang: exis_ui::Lang::parse(&cfg.lang),
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            active_tab: exis_ui::TabId::parse(&req.active_tab),
+            show_onboarding: req.show_onboarding,
+            load_state,
+            snapshot: Some(ui_snap),
+            inventory: req.inventory,
+            selected_model_idx: req.selected_model_idx,
+            fit_diagnosis: req.fit_diagnosis,
+            profiles: exis_core::builtin_optimization_profiles(),
+            bench_before: req.bench_before,
+            bench_after: req.bench_after,
+            ollama_tuning: Some(exis_ui::UiOllamaTuning {
+                flash_attention: tuning.flash_attention,
+                kv_cache_type: tuning.kv_cache_type,
+                keep_alive: tuning.keep_alive,
+                max_loaded_models: tuning.max_loaded_models,
+                num_parallel: tuning.num_parallel,
+                has_plist_backup: tuning.has_plist_backup,
+            }),
+            pending_diff: req.pending_diff,
+            journal,
+            cloud_savings,
+            status_message: req.status_message,
+            prefs: exis_ui::UiPrefsView {
+                theme: req.theme.unwrap_or_else(|| "system".into()),
+                refresh_secs: cfg.refresh_secs,
+                temp_unit_f: cfg.use_fahrenheit,
+                temp_precise: cfg.precise_temp,
+                hide_system_procs: cfg.hide_system_procs,
+                show_dock_icon: cfg.show_dock_icon,
+                bar_show_ram: cfg.bar_show_ram,
+                bar_show_temp: cfg.bar_show_temp,
+                bar_show_fan: cfg.bar_show_fan,
+                bar_show_ai: cfg.bar_show_ai,
+                swap_alert_gb: cfg.swap_alert_gb,
+            },
+        };
+
+        let html = exis_ui::render_app(&ui_input);
+        RenderUiResponse {
+            html,
+            snapshot: snap,
+        }
+    })
+    .await
+    .map_err(|e| format!("Arayüz oluşturulamadı: {e}"))
+}
+
 #[tauri::command]
 pub(crate) async fn quit_app(app: tauri::AppHandle) {
     app.exit(0);

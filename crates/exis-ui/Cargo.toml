@@ -1,0 +1,16 @@
+[package]
+name = "exis-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust Apple HIG view model, TR/EN localization, onboarding, and semantic ARIA renderer for EXIS"
+
+[dependencies]
+exis-core = { path = "../exis-core" }
+exis-providers = { path = "../exis-providers" }
+exis-bench = { path = "../exis-bench" }
+# Serialization of UI state and IPC view inputs (already in workspace lockfile; MIT OR Apache-2.0)
+serde = { version = "1", features = ["derive"] }
+# JSON support for state inspection and diagnostics (already in workspace lockfile; MIT OR Apache-2.0)
+serde_json = "1"

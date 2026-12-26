@@ -84,6 +84,7 @@ fn main() {
             undo_last_transaction,
             restore_transaction_point,
             restore_all_transactions,
+            render_exis_ui,
             copy_text,
             open_activity_monitor,
             hide_window,
@@ -1003,6 +1004,7 @@ mod tests {
             "undo_last_transaction",
             "restore_transaction_point",
             "restore_all_transactions",
+            "render_exis_ui",
             "copy_text",
             "quit_app",
         ] {
