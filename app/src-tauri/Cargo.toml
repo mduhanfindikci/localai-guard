@@ -3,7 +3,7 @@ name = "exis"
 version = "2.5.1"
 edition = "2021"
 license = "MIT"
-description = "Unified Memory, Thermal & Local AI Control Center for Apple Silicon Macs"
+description = "Zero-root local AI, unified memory, storage cleanup & system cockpit for Apple Silicon Macs"
 repository = "https://github.com/mduhanfindikci/exis"
 default-run = "exis"
 

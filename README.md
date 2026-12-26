@@ -12,37 +12,36 @@ Know your real free unified memory, Metal GPU AI budget, 60-second live RAM & th
 
 ---
 
-## Core Capabilities (6 Zero-Root Tabs)
+## Core Capabilities (6 Zero-Root Sidebar Sections)
 
-1. **Cockpit (`Kokpit`) — Single-Source Telemetry, 60s Graphs & Hardware Health**
+1. **Overview (`Genel Bakış`) — Single-Source Telemetry, 60s Graphs & Hardware Health**
+   - Native macOS System Settings sidebar layout with a 3-card hero strip (Memory, Thermal, Storage).
    - Reads unified memory directly from macOS Mach `host_statistics64` using Apple Activity Monitor's exact formula `(Anonymous − Purgeable + Wired + Compressor) × page_size`, paired with Metal `MTLDevice.recommendedMaxWorkingSetSize`.
    - Pure-Rust inline SVG 60-second sparklines for RAM % and CPU °C (strict CSP compliant — zero JS chart libraries, zero inline styles).
    - Automatic MacBook Battery Health (`AppleSmartBattery` cycle count, maximum capacity %, charge state, USB-C wattage) via `Metric<T>` — cleanly omitted on desktop Macs (`Mac mini` / `Mac Studio`) instead of fabricating `0%`.
-   - Exact Apple Silicon core sensor reporting (`sysctl hw.perflevel0/1.physicalcpu`) organized into downward-opening accordions (`CPU`, `GPU`, `System`, `SSD`), plus selective memory cleaner and active AI engine controls.
+   - Exact Apple Silicon core sensor reporting (`sysctl hw.perflevel0/1.physicalcpu`) folded cleanly inside downward-opening accordions (`CPU`, `GPU`, `System`, `SSD`), plus selective memory cleaner and active AI engine controls.
 
 2. **Models (`Modeller`) — Universal Inventory, Safe Delete & KV/MLX Calculator**
    - Unifies **Ollama**, **LM Studio**, **MLX / Hugging Face Hub** (`snapshots/` symlinks separated from `blobs/`), **llama.cpp / Jan / GPT4All / KoboldCpp** (verified by GGUF magic bytes & `safetensors` headers), and loopback OpenAI-compatible endpoints.
-   - Built-in **File Path Inspector** (`Symlink → Target`, Reveal in Finder, Copy Path), **KV/VRAM Fit Diagnosis** (**Comfortable / Tight / Does Not Fit**), and an interactive **GGUF Q4 vs. Apple Silicon MLX 4-bit** context memory matrix (`4K / 8K / 16K / 32K`).
+   - Clean primary model list on top; extra tools open downward in accordions: **File Locations** (`Symlink → Target`, Reveal in Finder, Copy Path) and **Memory Fit & Context Calculator** (**Comfortable / Tight / Does Not Fit** + interactive **GGUF Q4 vs. Apple Silicon MLX 4-bit** `4K / 8K / 16K / 32K` matrix).
    - **Safe Delete** by default (Ollama `/api/delete` or macOS Trash) and double-confirmed **Clean Delete** protected by `PathGuard` (allowlisted roots, `canonicalize()`, symlink-escape rejection) and shared-blob reference counting (`ref_count > 1`).
 
-3. **Storage (`Depolama`) — Developer/AI Caches, Large Files & App Leftover Uninstaller**
+3. **Cleanup (`Temizlik`) — Caches, Large Files, App Leftovers & Zero-Leftover Uninstaller**
    - Scans safe, regenerable developer and AI caches: Xcode DerivedData, iOS DeviceSupport & Simulator Caches, Homebrew downloads, Cargo registry cache, npm/pnpm/Yarn, pip/uv, temporary Hugging Face transfer caches (never touches model weights), and Chrome/VS Code/Cursor caches.
-   - **Large File Finder (500 MB+)** across `~/Downloads` and `~/Desktop`.
-   - **Pearcleaner-Style App Leftover Inspector** matching any non-Apple `/Applications/*.app` to `~/Library/{Application Support,Caches,Preferences,Logs,Containers,Saved Application State}`.
+   - Extra downward accordions for **Large Files (500 MB+)** (`~/Downloads` & `~/Desktop`), **Application Leftovers** (`/Applications/*.app` → `~/Library/{Application Support,Caches,Preferences,Logs,Containers,Saved Application State}`), and the single-source `ExisPaths` **Completely Uninstall EXIS** tool (restores backups first and explicitly protects user AI models).
    - Every cleanup requires explicit modal confirmation, is strictly validated by `PathGuard`, and moves items **only to macOS Trash** (never blind `rm -rf`).
 
-4. **AI Settings (`AI Ayarları`) — Scientific Tuning, Live Prompt Lab & Atomic Rollback**
-   - Five built-in speed & low-token profiles (*Ultra Fast*, *Low Token / Economic*, *Balanced*, *Code & Deep Analysis*, *Quiet & Cool*) plus interactive manual Ollama tuning (`Flash Attention`, `KV Cache f16/q8_0/q4_0`, `Keep-Alive`, `Max Loaded Models`, `Num Parallel`) with plain scientific explanations.
-   - **Live Prompt & Benchmark Lab (`exis-bench`)**: enter a custom test prompt, view the model's live generated reply, and compare Before → After `tok/s`, TTFT, GPU offload %, and swap delta.
-   - Every change runs through `TransactionEngine`: `0700` SHA-256 backup snapshot → Old/New diff preview → atomic `rename` → health-check auto-rollback → active un-reverted rollback stack (`journal.jsonl`) with one-click Undo, Restore Point, Restore All, and Archive Prune.
+4. **AI Tuning (`Yapay Zeka`) — Preset Profiles, Advanced Ollama Controls & Live Prompt Lab**
+   - Five clean speed & low-token profiles (*Ultra Fast*, *Low Token / Economic*, *Balanced*, *Code & Deep Analysis*, *Quiet & Cool*) on top, with downward accordions for **Advanced Ollama Settings & Service Control** (`Flash Attention`, `KV Cache f16/q8_0/q4_0`, `Keep-Alive`, `Max Loaded Models`, `Num Parallel`) and **Live Prompt & Speed Benchmark (`exis-bench`)** (custom prompt textarea, live reply preview, Before → After `tok/s`, TTFT, GPU offload %, swap delta, and offline cloud API cost estimate).
+   - Every change runs through `TransactionEngine`: `0700` SHA-256 backup snapshot → Old/New diff preview → atomic `rename` → health-check auto-rollback.
 
-5. **System (`Sistem`) — Startup LaunchAgents, Preferences & Zero-Leftover EXIS Uninstaller**
-   - Safe user-level `~/Library/LaunchAgents` manager (Enable / Disable with reversible `TransactionEngine` snapshots; never touches SIP `/System/Library` or `com.apple.*`).
+5. **System (`Sistem`) — Preferences, Centralized Backups & Startup LaunchAgents**
    - Clean General & Menu Bar preferences (RAM %, CPU °C, AI status; TR/EN language; System/Light/Dark themes).
-   - Single-source `ExisPaths` **Zero-Leftover EXIS Uninstaller** (in-app or [`scripts/uninstall-exis.sh`](scripts/uninstall-exis.sh)) that restores EXIS tuning backups first and explicitly protects user AI models (`~/.ollama`, `~/.lmstudio`, `~/.cache/huggingface`, `~/Models`, `~/jan`).
+   - Centralized **Backups & Rollback** accordion (`journal.jsonl`) managing every active EXIS setting change across Ollama and Startup Items with one-click Undo, Revert Point, Restore All, and Archive Prune.
+   - Safe user-level **Startup Items (`~/Library/LaunchAgents`)** manager (Enable / Disable with reversible `TransactionEngine` snapshots; never touches SIP `/System/Library` or `com.apple.*`).
 
-6. **Debug (`Debug`) — Loopback Port Scanner & Diagnostic Export**
-   - Localhost (`127.0.0.1`) port & latency scanner for Ollama, LM Studio, llama.cpp, vLLM, and ComfyUI, plus one-click copyable Diagnostic Report and Activity Monitor shortcut.
+6. **Diagnostics (`Tanı`) — Loopback Port Scanner & Diagnostic Export**
+   - Localhost (`127.0.0.1`) port & latency scanner for Ollama, LM Studio, llama.cpp, Apple MLX, ComfyUI, and Open WebUI, plus a copyable Diagnostic Report accordion and Activity Monitor shortcut.
 
 > **Security Note on Legacy Fan Helpers:** Legacy `setuid` fan helper installation and all manual `set`/`watch` AppleSMC write paths remain strictly disabled fail-closed across every layer. If an older pre-v2.5 setuid binary exists on disk, EXIS detects it passively and offers confirmed safe recovery (**Restore Automatic** and **Remove Legacy Helper**). See [`docs/SECURITY_DAEMON_RFC.md`](docs/SECURITY_DAEMON_RFC.md).
 

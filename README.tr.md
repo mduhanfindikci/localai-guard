@@ -6,14 +6,14 @@
 
 ---
 
-## Temel Özellikler (6 Sıfır-Root Sekme)
+## Temel Özellikler (6 Sıfır-Root Yan Menü Bölümü)
 
-1. **Kokpit — Tek Kaynaklı Ölçüm, 60 sn Canlı Grafik ve Donanım Sağlığı:** Doğrudan macOS Mach `host_statistics64` üzerinden Etkinlik Monitörü formülüyle `(Anonymous − Purgeable + Wired + Compressor) × page_size` ve Metal `MTLDevice.recommendedMaxWorkingSetSize` okunur. Saf Rust inline SVG 60 saniyelik RAM % ve CPU °C grafikleri, MacBook Pil Sağlığı (`Metric::Unsupported` ile Mac mini'de sahte `0%` üretmeden gizlenir) ve aşağı açılır akordion CPU/GPU/Sistem/SSD sensörleri içerir.
-2. **Modeller — Evrensel Envanter, Güvenli Silme ve GGUF vs. MLX Hesaplayıcı:** **Ollama**, **LM Studio**, **MLX / Hugging Face Hub**, **llama.cpp / Jan / GPT4All / KoboldCpp** ve yerel OpenAI uç noktalarını birleştirir. Dosya Yolu İnceleyici (`Bağ → Hedef`), **Rahat / Zor / Sığmaz** teşhisi, interaktif **GGUF Q4 ↔ Apple MLX 4-bit** bağlam bellek matrisi ve `PathGuard` + ortak blob `ref_count` korumalı güvenli/artıksız silme sunar.
-3. **Depolama — Geliştirici/AI Önbellekleri, Büyük Dosyalar ve Uygulama Artıkları:** Xcode DerivedData, iOS DeviceSupport, Homebrew, Cargo, npm/pnpm/Yarn, pip/uv, geçici AI önbellekleri (model ağırlıklarına dokunmaz), `~/Downloads` & `~/Desktop` 500 MB+ büyük dosyalar ve Pearcleaner tarzı `/Applications/*.app` → `~/Library` artık temizliği. Tüm işlemler `PathGuard` doğrulamalıdır ve **yalnızca macOS Çöp Kutusu'na** taşır.
-4. **AI Ayarları — Bilimsel İnce Ayar, Canlı Prompt Laboratuvarı ve Atomik Geri Alma:** 5 hız/az-token profili, bilimsel açıklamalı manuel Ollama ayarları, özel istem yazıp canlı yanıt ve Önce → Sonra `tok/sn` / TTFT / swap ölçümü yapan **Canlı Prompt & Hız Testi (`exis-bench`)**, ayrıca `0700` SHA-256 yedekli aktif geri alma yığını (`journal.jsonl`).
-5. **Sistem — Başlangıç Öğeleri (`LaunchAgents`) ve Sıfır Artıklı Kaldırıcı:** Yalnızca kullanıcıya ait `~/Library/LaunchAgents` öğelerini geri alınabilir biçimde açıp kapatır; genel/menü çubuğu tercihleri ve kullanıcı AI modellerini koruyan tek tıkla sıfır artıklı EXIS kaldırıcı sunar.
-6. **Debug — Yerel AI Port Tarayıcı ve Teşhis Raporu:** `127.0.0.1` yerel port/gecikme taraması, kopyalanabilir teşhis raporu ve Etkinlik Monitörü kısayolu.
+1. **Genel Bakış — Tek Kaynaklı Ölçüm, 60 sn Grafik ve Donanım Sağlığı:** macOS Sistem Ayarları düzeninde 3'lü üst özet şeridi (`Bellek`, `Sıcaklık`, `Depolama`), doğrudan Mach `host_statistics64` RAM ölçümü, Metal GPU bütçesi, saf Rust SVG 60 saniyelik RAM % ve CPU °C çizgileri, MacBook Pil Sağlığı ve akordion halinde Türkçeleştirilmiş sıcaklık sensörleri.
+2. **Modeller — Evrensel Envanter, Güvenli Silme ve GGUF / MLX Hesaplayıcı:** **Ollama**, **LM Studio**, **MLX / Hugging Face**, **llama.cpp / Jan / GPT4All / KoboldCpp** ve yerel OpenAI uç noktalarını tek sade listede toplar. Ek araçlar akordion içinde açılır: **Dosya Konumu** (`Sembolik Bağ → Hedef`) ve **Bellek Uyumu / GGUF Q4 ↔ MLX 4-bit Hesaplayıcı**.
+3. **Temizlik — Önbellekler, Büyük Dosyalar, Uygulama Artıkları ve EXIS Kaldırıcı:** Xcode, Homebrew, Cargo, npm/pnpm/Yarn, pip/uv, geçici AI ve tarayıcı/editör önbellekleri, 500 MB+ büyük dosyalar, uygulama artıkları ve kullanıcı AI modellerini koruyan sıfır artıklı EXIS kaldırıcı tek yerde toplanır. Tüm temizlikler `PathGuard` doğrulamalıdır ve **yalnızca macOS Çöp Sepeti'ne** taşır.
+4. **Yapay Zeka — Hazır Profiller, Gelişmiş Ollama Ayarları ve Canlı Hız Testi:** Üstte 5 sade hız profili; akordionlarda gelişmiş Ollama servis/ince ayarları ve özel istem yazıp canlı yanıt + Önce/Sonra `tok/sn` ölçen **Canlı Hız ve Yanıt Testi (`exis-bench`)**.
+5. **Sistem — Tercihler, Merkezi Yedekler ve Başlangıç Öğeleri:** Genel/Menü Çubuğu ayarları, EXIS'in yaptığı tüm değişikliklerin tek merkezde toplandığı **Yedekler ve Geri Alma (`journal.jsonl`)** ve güvenli `~/Library/LaunchAgents` başlangıç öğeleri yöneticisi.
+6. **Tanı — Yerel Bağlantı Noktaları ve Teknik Rapor:** `127.0.0.1` yerel AI port/gecikme taraması, kopyalanabilir teknik özet ve Etkinlik Monitörü kısayolu.
 
 ---
 
