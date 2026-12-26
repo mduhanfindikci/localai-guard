@@ -12,15 +12,15 @@
   <!-- MODAL 1: SELECTIVE MEMORY CLEAN (UNCHECKED DEFAULTS) -->
   <div id="cleanModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cleanModalTitle">
     <div class="modal">
-      <h3 id="cleanModalTitle">RAM Temizle</h3>
+      <h3 id="cleanModalTitle">Belleği Rahatlat</h3>
       <p class="muted" id="cleanModalDesc">Kapatmak istediğin uygulamaları seç. Varsayılan olarak hiçbir uygulama seçili değildir.</p>
       <div class="modal-box" id="cleanModalList"></div>
       <label class="chk-row">
         <input type="checkbox" id="cleanUnloadModels" />
-        <span id="cleanUnloadLbl">Bellekte çalışan yerel AI modellerini de kapat</span>
+        <span id="cleanUnloadLbl">Bellekte açık olan yapay zeka modellerini de kapat</span>
       </label>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">İptal</button>
+        <button type="button" class="btn" data-action="close-modals">Vazgeç</button>
         <button type="button" class="btn primary" data-action="confirm-clean">Seçilenleri Kapat</button>
       </div>
     </div>
@@ -59,20 +59,20 @@
   <!-- MODAL 4: ZERO-LEFTOVER EXIS UNINSTALLER -->
   <div id="uninstallModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="uninstallTitle">
     <div class="modal">
-      <h3 id="uninstallTitle">EXIS'i Tamamen Kaldır (Sıfır Artık)</h3>
-      <p class="muted" id="uninstallDesc">Kendi AI modellerin ve Ollama/LM Studio kurulumların korunur; yalnızca EXIS dosyaları kaldırılır.</p>
+      <h3 id="uninstallTitle">EXIS'i Tamamen Kaldır</h3>
+      <p class="muted" id="uninstallDesc">Kendi yapay zeka modellerin ve Ollama/LM Studio kurulumların korunur; yalnızca EXIS dosyaları temizlenir.</p>
       <div class="modal-box" id="uninstallPlanBox"></div>
       <label class="chk-row">
         <input type="checkbox" id="uninstallRestoreTx" checked />
-        <span>EXIS'in değiştirdiği Ollama ayarlarını ilk haline döndür</span>
+        <span>EXIS'in değiştirdiği ayarları ilk haline döndür</span>
       </label>
       <label class="chk-row">
         <input type="checkbox" id="uninstallRemoveApp" />
         <span>/Applications/EXIS.app uygulamasını da Çöp Kutusu'na taşı</span>
       </label>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">İptal</button>
-        <button type="button" class="btn danger" data-action="confirm-uninstall">Onayla ve EXIS'i Kaldır</button>
+        <button type="button" class="btn" data-action="close-modals">Vazgeç</button>
+        <button type="button" class="btn danger" data-action="confirm-uninstall">Onayla ve Kaldır</button>
       </div>
     </div>
   </div>
@@ -80,12 +80,12 @@
   <!-- MODAL 5: CONFIRMED TRASH-ONLY STORAGE CLEANUP -->
   <div id="storageTrashModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="storageTrashTitle">
     <div class="modal">
-      <h3 id="storageTrashTitle">Çöp Kutusu'na Taşıma Onayı</h3>
-      <p class="muted" id="storageTrashDesc">Aşağıdaki doğrulanmış önbellek veya artık yollar kalıcı olarak silinmez; yalnızca macOS Çöp Kutusu'na taşınır.</p>
+      <h3 id="storageTrashTitle">Çöp Kutusu'na Taşı</h3>
+      <p class="muted" id="storageTrashDesc">Aşağıdaki öğeler kalıcı olarak silinmez; yalnızca macOS Çöp Kutusu'na taşınır.</p>
       <div class="modal-box" id="storageTrashList"></div>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">İptal</button>
-        <button type="button" class="btn danger" data-action="confirm-storage-trash">Onayla ve Çöp Kutusu'na Taşı</button>
+        <button type="button" class="btn" data-action="close-modals">Vazgeç</button>
+        <button type="button" class="btn danger" data-action="confirm-storage-trash">Çöp Kutusu'na Taşı</button>
       </div>
     </div>
   </div>

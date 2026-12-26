@@ -130,9 +130,9 @@ fn main() {
                 app,
                 "storage_tab",
                 if is_en {
-                    "Storage & Cleanup..."
+                    "Cleanup & Storage..."
                 } else {
-                    "Depolama ve Temizlik..."
+                    "Temizlik ve Depolama..."
                 },
                 true,
                 None::<&str>,
@@ -142,9 +142,9 @@ fn main() {
                 app,
                 "clean",
                 if is_en {
-                    "Clean Memory (Background + AI)"
+                    "Free Memory..."
                 } else {
-                    "Belleği Temizle (Arka Plan + AI)"
+                    "Belleği Rahatlat..."
                 },
                 true,
                 None::<&str>,
@@ -153,9 +153,9 @@ fn main() {
                 app,
                 "unload",
                 if is_en {
-                    "Unload Active AI Models"
+                    "Unload Running AI Models"
                 } else {
-                    "Aktif AI Modellerini Bellekten Temizle"
+                    "Açık Modelleri Kapat"
                 },
                 true,
                 None::<&str>,
@@ -165,9 +165,9 @@ fn main() {
                 app,
                 "prefs",
                 if is_en {
-                    "Preferences..."
+                    "System & Preferences..."
                 } else {
-                    "Tercihler..."
+                    "Sistem ve Ayarlar..."
                 },
                 true,
                 None::<&str>,

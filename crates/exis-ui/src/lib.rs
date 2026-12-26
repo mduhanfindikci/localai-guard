@@ -171,12 +171,12 @@ mod tests {
             );
         }
         let html = render_app(&sample_input(false));
-        let p0 = html.find(">Kokpit<").expect("Kokpit");
+        let p0 = html.find(">Genel Bakış<").expect("Genel Bakış");
         let p1 = html.find(">Modeller<").expect("Modeller");
-        let p2 = html.find(">Depolama<").expect("Depolama");
-        let p3 = html.find(">AI Ayarları<").expect("AI Ayarları");
+        let p2 = html.find(">Temizlik<").expect("Temizlik");
+        let p3 = html.find(">Yapay Zeka<").expect("Yapay Zeka");
         let p4 = html.find(">Sistem<").expect("Sistem");
-        let p5 = html.find(">Debug<").expect("Debug");
+        let p5 = html.find(">Tanı<").expect("Tanı");
         assert!(p0 < p1 && p1 < p2 && p2 < p3 && p3 < p4 && p4 < p5);
         assert!(html.contains("sparkline"));
         assert!(html.contains("acc-group"));
@@ -190,16 +190,20 @@ mod tests {
         let h_st = render_app(&st);
         assert!(h_st.contains("Rust / Cargo İndirme Önbelleği"));
         assert!(h_st.contains("plan-trash-paths"));
+        assert!(h_st.contains("data-acc=\"st-uninstall\""));
 
         st.active_tab = TabId::System;
         let h_sys = render_app(&st);
         assert!(h_sys.contains("com.example.sync"));
         assert!(h_sys.contains("toggle-launch-agent"));
+        assert!(h_sys.contains("data-acc=\"sys-backups\""));
 
         st.active_tab = TabId::Models;
         let h_md = render_app(&st);
         assert!(h_md.contains("MLX 4-bit"));
         assert!(h_md.contains("kv-calc-class"));
+        assert!(h_md.contains("data-acc=\"mod-paths\""));
+        assert!(h_md.contains("data-acc=\"mod-calc\""));
     }
 
     #[test]
@@ -211,7 +215,7 @@ mod tests {
             OnboardingScenario::LegacyHelperFound
         );
         let html = render_app(&inp);
-        assert!(html.contains("Eski fan yardımcısı algılandı"));
+        assert!(html.contains("Eski fan yardımcısı tespit edildi"));
         assert!(html.contains("open-remove-helper-modal"));
     }
 

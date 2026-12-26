@@ -35,7 +35,7 @@
   let refreshTimer = null;
   let lastFocused = null;
   let themeMode = localStorage.getItem('exis_theme') || 'system';
-  const openAccordions = new Set(['CPU']);
+  const openAccordions = new Set();
 
   const $ = (id) => document.getElementById(id);
 
@@ -301,16 +301,25 @@
       await refreshInventory();
     } else if (action === 'inspect-model') {
       selectedModelIdx = Number(arg);
+      openAccordions.add('mod-paths');
       await renderView(false);
+    } else if (action === 'open-backups') {
+      activeTab = 'system';
+      openAccordions.add('sys-backups');
+      if (launchAgents === null) await refreshLaunchAgents();
+      else await renderView(false);
     } else if (action === 'kv-calc-class') {
       kvCalcClass = arg || '8b';
+      openAccordions.add('mod-calc');
       await renderView(false);
     } else if (action === 'kv-calc-prec') {
       kvCalcPrecision = arg || 'q8_0';
+      openAccordions.add('mod-calc');
       await renderView(false);
     } else if (action === 'diagnose-model') {
       const m = inventory?.models?.[Number(arg)];
       if (!m) return;
+      openAccordions.add('mod-calc');
       const meta = await invoke('inspect_model_metadata', { provider: m.provider, modelId: m.id }).catch(() => null);
       fitDiagnosis = await invoke('diagnose_model_fit', {
         input: {
@@ -377,6 +386,7 @@
       const appPath = String($('appLeftoverSelect')?.value || '');
       if (!appPath) return;
       selectedLeftoverApp = appPath;
+      openAccordions.add('st-apps');
       appLeftoverPlan = await invoke('scan_app_leftovers', { appPath }).catch((e) => {
         flashStatus(String(e));
         return null;
@@ -457,6 +467,7 @@
       selectedProfileIdx = null;
       await renderView(false);
     } else if (action === 'preview-manual-tuning' || action === 'apply-manual-tuning') {
+      openAccordions.add('ai-advanced');
       const manualTuning = {
         flash_attention: Boolean($('manualFlashAttn')?.checked),
         kv_cache_type: String($('manualKvCache')?.value || 'f16'),
@@ -489,12 +500,13 @@
       const selectEl = $('benchModelSelect');
       const model = (selectEl && selectEl.value) || selectedBenchModel || lastSnap?.installed_models?.[0]?.name;
       if (!model) { flashStatus('Test için kurulu Ollama modeli bulunamadı.'); return; }
+      openAccordions.add('ai-bench');
       const promptEl = $('benchCustomPrompt');
       if (promptEl) customPrompt = promptEl.value;
       const promptToSend = customPrompt.trim() || 'Explain unified memory on Apple Silicon in three clear sentences.';
       selectedBenchModel = model;
       benchRunning = true;
-      statusMessage = `Gerçek hız ve prompt testi çalışıyor (${model})... Bu işlem 5–20 saniye sürebilir.`;
+      statusMessage = `Hız testi çalışıyor (${model})... Bu işlem 5–20 saniye sürebilir.`;
       await renderView(false);
       const res = await invoke('run_model_benchmark', {
         req: { backend: 'ollama', base_url: 'http://127.0.0.1:11434', model, prompt: promptToSend, num_predict: 96, context_length: 4096, disable_thinking: false, kv_cache_type: null, flash_attention: null }
