@@ -23,7 +23,7 @@ mod tests {
     fn sample_input(legacy_present: bool) -> UiRenderInput {
         UiRenderInput {
             lang: Lang::Tr,
-            app_version: "2.5.1".into(),
+            app_version: "2.6.0".into(),
             active_tab: TabId::Cockpit,
             show_onboarding: false,
             load_state: LoadState::Ready,
