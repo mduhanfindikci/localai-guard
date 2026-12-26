@@ -929,18 +929,73 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
     out.push_str("</article>");
 }
 
+fn fan_load_bucket_class(
+    cur: Option<u32>,
+    min: Option<u32>,
+    max: Option<u32>,
+) -> (&'static str, u32) {
+    let (Some(c), Some(lo), Some(hi)) = (cur, min, max) else {
+        return ("w-0", 0);
+    };
+    if hi <= lo {
+        return ("w-0", 0);
+    }
+    let pct = (((c.saturating_sub(lo) as f64) / ((hi - lo) as f64)) * 100.0).clamp(0.0, 100.0);
+    let rounded = (pct.round() as u32).min(100);
+    let bucket = match rounded {
+        0..=4 => "w-0",
+        5..=14 => "w-10",
+        15..=24 => "w-20",
+        25..=34 => "w-30",
+        35..=44 => "w-40",
+        45..=54 => "w-50",
+        55..=64 => "w-60",
+        65..=74 => "w-70",
+        75..=84 => "w-80",
+        85..=94 => "w-90",
+        _ => "w-100",
+    };
+    (bucket, rounded)
+}
+
+fn display_profile_label(id: &str, fallback: &str, lang: Lang) -> String {
+    match (lang, id) {
+        (Lang::Tr, "auto") => "Otomatik (macOS)".into(),
+        (Lang::En, "auto") => "Automatic (macOS)".into(),
+        (Lang::Tr, "quiet") => "Sessiz Hedef (1500 RPM)".into(),
+        (Lang::En, "quiet") => "Quiet Target (1500 RPM)".into(),
+        (Lang::Tr, "ai_cool") => "Dengeli AI Eğrisi (52–78 °C)".into(),
+        (Lang::En, "ai_cool") => "Balanced AI Curve (52–78 °C)".into(),
+        (Lang::Tr, "max") => "Yüksek Termal Tavan (Maks.)".into(),
+        (Lang::En, "max") => "Performance Ceiling (Max)".into(),
+        _ => fallback.to_string(),
+    }
+}
+
 fn render_fan(out: &mut String, input: &UiRenderInput) {
     let lang = input.lang;
+    let ts = &input.thermal_settings;
+
+    // 1. Calm Zero-Root Banner
     let _ = write!(
         out,
-        "<article class=\"card\"><div class=\"card-title\"><span>{}</span><span class=\"badge b-norm\">{}</span></div><p class=\"muted\">{}</p></article>",
+        "<article class=\"card\"><div class=\"card-title\"><span>{}</span><span class=\"badge b-ok\">{}</span></div><p class=\"muted\">{}</p></article>",
         esc_html(tr(lang, "fan_readonly_title")),
         esc_html(tr(lang, "badge_readonly")),
         esc_html(tr(lang, "fan_readonly_desc")),
     );
 
+    // 2. Live Fan Telemetry + Thermal Guard Controls
+    out.push_str("<div class=\"grid-2 mt-16\">");
+
+    // Left: Live Hardware Fan Telemetry
+    out.push_str("<article class=\"card\">");
+    let _ = write!(
+        out,
+        "<div class=\"card-title\"><span>{}</span></div>",
+        esc_html(tr(lang, "fan_live_title"))
+    );
     if let Some(snap) = input.snapshot.as_ref() {
-        out.push_str("<article class=\"card mt-16\">");
         if snap.fans.is_empty() {
             let _ = write!(
                 out,
@@ -950,18 +1005,187 @@ fn render_fan(out: &mut String, input: &UiRenderInput) {
             );
         } else {
             for f in &snap.fans {
+                let (w_cls, pct) = fan_load_bucket_class(
+                    f.current_rpm.copied_value(),
+                    f.min_rpm.copied_value(),
+                    f.max_rpm.copied_value(),
+                );
                 let _ = write!(
                     out,
-                    "<div class=\"kv-row\"><strong>{}</strong><span class=\"tabular\">{} ({} – {})</span></div>",
+                    "<div class=\"fan-item\"><div class=\"kv-row\"><strong>{}</strong><span class=\"tabular\">{} · {}%</span></div><div class=\"meter-track\" role=\"progressbar\" aria-valuenow=\"{pct}\" aria-valuemin=\"0\" aria-valuemax=\"100\"><div class=\"meter-fill {w_cls}\"></div></div><div class=\"muted tabular\">Min: {} · Max: {}</div></div>",
                     esc_html(&f.name),
                     esc_html(&fmt_metric_u32_rpm(&f.current_rpm, lang)),
+                    pct,
                     esc_html(&fmt_metric_u32_rpm(&f.min_rpm, lang)),
                     esc_html(&fmt_metric_u32_rpm(&f.max_rpm, lang)),
                 );
             }
         }
-        out.push_str("</article>");
+        let cpu_t = fmt_temp_metric(
+            &snap.cpu_temp_c,
+            input.prefs.temp_unit_f,
+            input.prefs.temp_precise,
+            lang,
+        );
+        let gpu_t = fmt_temp_metric(
+            &snap.gpu_temp_c,
+            input.prefs.temp_unit_f,
+            input.prefs.temp_precise,
+            lang,
+        );
+        let _ = write!(
+            out,
+            "<div class=\"kv-row mt-8\"><span>CPU / GPU</span><strong class=\"tabular\">{} · {}</strong></div>",
+            esc_html(&cpu_t),
+            esc_html(&gpu_t),
+        );
     }
+    out.push_str("</article>");
+
+    // Right: Thermal Guard Thresholds & Auto-Trigger Settings (persisted to config.json)
+    let guard_chk = if ts.thermal_guard_enabled {
+        " checked"
+    } else {
+        ""
+    };
+    let tg_btn = |mode: &str, label_tr: &str, label_en: &str| {
+        let active = ts.thermal_guard_mode == mode;
+        let cls = if active {
+            "btn btn-sm primary"
+        } else {
+            "btn btn-sm"
+        };
+        let lbl = if lang == Lang::Tr { label_tr } else { label_en };
+        format!(
+            "<button type=\"button\" class=\"{cls}\" data-action=\"set-thermal-guard-mode\" data-arg=\"{mode}\">{}</button>",
+            esc_html(lbl)
+        )
+    };
+    let as_btn = |mode: &str, label_tr: &str, label_en: &str| {
+        let active = ts.auto_switch_mode == mode;
+        let cls = if active {
+            "btn btn-sm primary"
+        } else {
+            "btn btn-sm"
+        };
+        let lbl = if lang == Lang::Tr { label_tr } else { label_en };
+        format!(
+            "<button type=\"button\" class=\"{cls}\" data-action=\"set-auto-switch-mode\" data-arg=\"{mode}\">{}</button>",
+            esc_html(lbl)
+        )
+    };
+    let _ = write!(
+        out,
+        "<article class=\"card\"><div class=\"card-title\"><span>{}</span></div><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"thermal_guard_enabled\"{guard_chk} /></label><div class=\"kv-row\"><span>{}</span><div class=\"row-actions\">{}{}{}</div></div><div class=\"kv-row\"><span>{}</span><div class=\"row-actions\">{}{}{}</div></div></article></div>",
+        esc_html(tr(lang, "fan_guard_title")),
+        if lang == Lang::Tr { "Yumuşak Termal Uyarı Koruması" } else { "Soft Thermal Guard Alerts" },
+        if lang == Lang::Tr { "Uyarı Eşiği" } else { "Alert Threshold" },
+        tg_btn("balanced", "Dengeli (90 °C)", "Balanced (90 °C)"),
+        tg_btn("soft", "Yumuşak (95 °C)", "Soft (95 °C)"),
+        tg_btn("late", "Geç (98 °C)", "Late (98 °C)"),
+        if lang == Lang::Tr { "Yük İzleme Kuralı" } else { "Workload Trigger" },
+        as_btn("off", "Kapalı", "Off"),
+        as_btn("ai", "Yerel AI", "Local AI"),
+        as_btn("stress", "Ağır Yük", "Heavy Load"),
+    );
+
+    // 3. Thermal & Fan Monitoring Profiles (Selectable + Custom Profile Creator)
+    out.push_str("<div class=\"grid-2 mt-16\">");
+    out.push_str("<article class=\"card\">");
+    let _ = write!(
+        out,
+        "<div class=\"card-title\"><span>{}</span><span class=\"muted tabular\">{}</span></div>",
+        esc_html(tr(lang, "fan_profiles_title")),
+        ts.profiles.len(),
+    );
+    for p in &ts.profiles {
+        let is_active = p.id == ts.active_profile_id;
+        let label = display_profile_label(&p.id, &p.name, lang);
+        let spec = match p.mode.as_str() {
+            "fixed" => format!("{} RPM", p.fixed_rpm),
+            "sensor" => format!(
+                "{} ({:.0}–{:.0} °C)",
+                p.sensor_name, p.start_temp, p.max_temp
+            ),
+            _ => {
+                if lang == Lang::Tr {
+                    "macOS Otomatik".into()
+                } else {
+                    "macOS Automatic".into()
+                }
+            }
+        };
+        let action_html = if is_active {
+            format!(
+                "<span class=\"badge b-ok\">{}</span>",
+                esc_html(tr(lang, "badge_active"))
+            )
+        } else {
+            format!(
+                "<button type=\"button\" class=\"btn btn-sm\" data-action=\"select-thermal-profile\" data-arg=\"{}\">{}</button>",
+                esc_html(&p.id),
+                esc_html(tr(lang, "btn_select"))
+            )
+        };
+        let del_html = if !p.builtin {
+            format!(
+                "<button type=\"button\" class=\"btn btn-sm danger\" data-action=\"delete-thermal-profile\" data-arg=\"{}\">{}</button>",
+                esc_html(&p.id),
+                esc_html(tr(lang, "btn_delete"))
+            )
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            out,
+            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted tabular\">{}</div></div><div class=\"row-actions\">{action_html}{del_html}</div></div>",
+            esc_html(&label),
+            esc_html(&spec),
+        );
+    }
+
+    // Compact custom profile quick-add form
+    let _ = write!(
+        out,
+        "<div class=\"callout mt-8\"><strong>{}</strong><div class=\"form-inline mt-8\"><input type=\"text\" id=\"newThermalProfileName\" class=\"input\" placeholder=\"{}\" /><input type=\"number\" id=\"newThermalStartTemp\" class=\"input input-sm tabular\" value=\"55\" min=\"35\" max=\"90\" aria-label=\"Start °C\" /><input type=\"number\" id=\"newThermalMaxTemp\" class=\"input input-sm tabular\" value=\"82\" min=\"45\" max=\"100\" aria-label=\"Max °C\" /><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"create-thermal-profile\">{}</button></div></div></article>",
+        esc_html(tr(lang, "fan_add_profile")),
+        if lang == Lang::Tr { "Örn. Gece AI, Sessiz Render" } else { "e.g. Night AI, Quiet Build" },
+        esc_html(tr(lang, "btn_add_profile")),
+    );
+
+    // Right: Full Categorized Temperature Sensors inside Fan tab
+    out.push_str("<article class=\"card\">");
+    let _ = write!(
+        out,
+        "<div class=\"card-title\"><span>{}</span></div>",
+        esc_html(tr(lang, "fan_sensors_title"))
+    );
+    if let Some(snap) = input.snapshot.as_ref() {
+        if snap.sensors.is_empty() {
+            let _ = write!(
+                out,
+                "<p class=\"muted\">{}</p>",
+                esc_html(tr(lang, "ck_no_sensors"))
+            );
+        } else {
+            for sn in &snap.sensors {
+                let val = fmt_temp_metric(
+                    &sn.temp_c,
+                    input.prefs.temp_unit_f,
+                    input.prefs.temp_precise,
+                    lang,
+                );
+                let _ = write!(
+                    out,
+                    "<div class=\"kv-row\"><span>{} <span class=\"muted\">({})</span></span><strong class=\"tabular\">{}</strong></div>",
+                    esc_html(&sn.name),
+                    esc_html(&sn.category),
+                    esc_html(&val),
+                );
+            }
+        }
+    }
+    out.push_str("</article></div>");
 }
 
 fn render_prefs(out: &mut String, input: &UiRenderInput) {

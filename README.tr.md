@@ -1,41 +1,33 @@
-# EXIS — Apple Silicon İçin Yerel AI ve Sistem Kokpiti
+# EXIS — Apple Silicon İçin Sıfır Root'lu Yerel AI ve Sistem Kokpiti
 
-> **3 Saniyede Netlik:** Mac'inizde gerçekte ne kadar RAM boş, Metal GPU AI bütçeniz nedir, Ollama / LM Studio / MLX / GGUF modelleriniz diskte nerede duruyor ve hangi ayar modelinizi gerçekten hızlandırır? — **%100 çevrimdışı, ~%94.5 Rust, sıfır artık**.
+> **3 Saniyede Netlik:** Mac'inizde gerçekte ne kadar birleşik bellek boş, Metal GPU AI bütçeniz nedir, Ollama / LM Studio / MLX / Hugging Face / GGUF modelleriniz diskte nerede duruyor ve canlı termal/fan profilleriniz ne durumda? — **%100 çevrimdışı, ~%94,5 Rust, sıfır artık**.
 
 **[Read in English → `README.md`](README.md)**
 
 ---
 
-## Neden EXIS?
+## Temel Özellikler
 
-Apple Silicon Mac'lerde yerel LLM çalıştırırken yanlış KV önbellek/bağlam ayarları modelleri sessizce takasa (swap) düşürür; farklı araçlardaki model katmanları diskte on gigabaytlarca alan kaplar.
-
-EXIS, bulut hesabı, telemetri veya ağır Electron kabuğu olmadan üç somut değer sunar:
-
-1. **Tek Kaynaklı Doğru Ölçüm:** Birleşik bellek doğrudan macOS Mach `host_statistics64` üzerinden Etkinlik Monitörü formülüyle `(Anonymous − Purgeable + Wired + Compressor) × page_size`, GPU bütçesi ise Metal `MTLDevice.recommendedMaxWorkingSetSize` ile okunur. Okunamayan sensörler asla sahte `0` gösterilmez; dürüstçe **Okunamıyor** veya **Desteklenmiyor** (`Metric<T>`) yazılır.
-2. **Evrensel Model Envanteri ve Güvenli Silme:** **Ollama**, **LM Studio**, **MLX / Hugging Face Hub**, **llama.cpp / Jan / GPT4All / KoboldCpp** ve yerel OpenAI uyumlu sunucuları tek tabloda birleştirir. Gerçek disk yollarını (`Bağ → Hedef`) gösterir, Finder'da açar; varsayılan **Güvenli Kip** (Ollama `/api/delete` veya macOS Çöp Kutusu) veya çift onaylı **Artıksız Silme** ile `PathGuard` ve ortak blob `ref_count` koruması uygular.
-3. **Ölçülebilir Hız ve %100 Geri Alınabilirlik:** Exact KV formülüyle **Rahat / Zor / Sığmaz** teşhisi koyar, `exis-bench` ile üretim/istem `tok/sn`, TTFT, GPU oranı, swap artışı ve ısı değişimini ölçer; 5 hazır hız/az-token profilini `0700` SHA-256 yedek + atomik `rename` + sağlık kontrolünde otomatik geri alma (`journal.jsonl`) ile uygular.
+1. **Tek Kaynaklı Birleşik Bellek ve Metal GPU Ölçümü:** Doğrudan macOS Mach `host_statistics64` üzerinden Etkinlik Monitörü formülüyle `(Anonymous − Purgeable + Wired + Compressor) × page_size` ve Metal `MTLDevice.recommendedMaxWorkingSetSize` okunur. Okunamayan sensörler asla sahte `0` gösterilmez (`Metric<T>`).
+2. **Evrensel Model Envanteri ve Güvenli Silme:** **Ollama**, **LM Studio**, **MLX / Hugging Face Hub**, **llama.cpp / Jan / GPT4All / KoboldCpp** ve yerel OpenAI uç noktaları tek tabloda birleşir. Gerçek disk yolları (`Bağ → Hedef`), Finder'da Göster, varsayılan **Güvenli Kip** (Ollama API / macOS Çöp Kutusu) ve `PathGuard` + ortak blob `ref_count` korumalı çift onaylı **Artıksız Silme** sunar.
+3. **KV/VRAM Sığma Teşhisi, Benchmark ve Atomik Geri Alma:** Exact KV hesabı ile **Rahat / Zor / Sığmaz** teşhisi, `exis-bench` (üretim/istem `tok/sn`, TTFT, GPU oranı, swap artışı, ısı değişimi), 5 hız/az-token profili ve `0700` SHA-256 yedek + atomik `rename` + `journal.jsonl` geri alma motoru.
+4. **Sıfır Root'lu Fan ve Termal Profiller:** Yönetici izni istemeden canlı AppleSMC/IOKit fan RPM, yük yüzdesi çubuğu, kategorili CPU/GPU/Bellek/Güç/SSD sensörleri, özel termal izleme profilleri ve yumuşak termal uyarı eşikleri (`90 °C` / `95 °C` / `98 °C`).
+5. **Sıfır Artıklı Kaldırma:** **Tercihler → EXIS'i Tamamen Kaldır** veya [`scripts/uninstall-exis.sh`](scripts/uninstall-exis.sh) ile yalnızca EXIS dosyalarını temizler; kullanıcı AI modellerini (`~/.ollama`, `~/.lmstudio`, `~/.cache/huggingface`, `~/Models`, `~/jan`) korur.
 
 ---
 
-## 30 Saniyede Kurulum (Kaynak / Beta Derleme)
+## Kaynaktan Kurulum
 
 **Gereksinimler:** macOS 13.0+ (Apple Silicon), Rust (`rustup`), Xcode Command Line Tools.
 
 ```bash
 git clone https://github.com/mduhanfindikci/exis.git
 cd exis
-./scripts/verify.sh          # cargo fmt, clippy (-D warnings) ve tüm birim testleri
-./build-exis.sh              # EXIS.app ve DMG derler (Developer ID yoksa yerel BETA)
+./scripts/verify.sh          # cargo fmt, clippy (-D warnings) ve tüm testler
+./build-exis.sh              # EXIS.app ve DMG paketini dist/ klasörüne derler
 ```
 
-> **İmzalama Şeffaflığı:** Kamu dağıtımı için Apple Developer ID Application sertifikası, Hardened Runtime, notarization ve staple zorunludur. `./scripts/release-check.sh` sertifika yoksa çıktıyı açıkça **BETA** olarak işaretler ve kamu yayını üretmeden durur. İmzalı sürümler için Homebrew Cask şablonu [`packaging/homebrew/exis.rb`](packaging/homebrew/exis.rb) konumundadır.
+## Dokümantasyon ve Lisans
 
----
-
-## Uyumluluk, Güvenlik ve Gizlilik
-
-- **Uyumluluk Matrisi (Dürüst Durum):** Mac mini M4 (macOS 26.7.4) üzerinde canlı doğrulandı; diğer Apple Silicon modelleri (M1/M2/M3/M5+, fansız MacBook Air) çalışma anı keşfi ve birim testleriyle koruma altındadır ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)).
-- **Gizlilik (KVKK):** Varsayılan **%100 çevrimdışı** — yalnızca `127.0.0.1` / `localhost` ([`docs/PRIVACY.md`](docs/PRIVACY.md)).
-- **Fan Güvenliği:** Eski `setuid` kurulumu ve tüm `set` / `watch` yazma yolları tüm katmanlarda kapalıdır; diskte eski `4750` yardımcı varsa yalnızca **Otomatiğe Döndür** ve onaylı **Kaldır** sunulur ([`docs/SECURITY_DAEMON_RFC.md`](docs/SECURITY_DAEMON_RFC.md)).
-- **Sıfır Artıklı Kaldırma:** **Tercihler → EXIS'i Tamamen Kaldır** veya `./scripts/uninstall-exis.sh` ([`docs/UNINSTALL.md`](docs/UNINSTALL.md)). Kendi AI modelleriniz asla silinmez.
+- İngilizce ana dokümantasyon: [`README.md`](README.md), [`docs/SPEC.md`](docs/SPEC.md), [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md), [`docs/PRIVACY.md`](docs/PRIVACY.md), [`docs/TERMS.md`](docs/TERMS.md), [`docs/UNINSTALL.md`](docs/UNINSTALL.md), [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Lisans:** MIT License ([`LICENSE`](LICENSE), [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)).

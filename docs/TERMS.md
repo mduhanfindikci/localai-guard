@@ -1,22 +1,19 @@
-# EXIS Kullanım Koşulları ve Fan Kontrolü Risk Bildirimi (Terms of Use)
+# EXIS Terms of Use & Hardware Safety Notice
 
-**Lisans:** MIT License (bkz. [`LICENSE`](../LICENSE) ve [`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md)).
+**License:** MIT License (see [`LICENSE`](../LICENSE) and [`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md)).
 
-## 1. "Olduğu Gibi" (AS IS) Kullanım
+## 1. Software Provided "AS IS"
 
-EXIS açık kaynaklı bir macOS yardımcı yazılımıdır ve MIT Lisansı koşulları altında "OLDUĞU GİBİ" (AS IS), açık veya zımni herhangi bir garanti verilmeksizin sunulmaktadır. Yazılımın kullanımıyla ilgili sorumluluk kullanıcıya aittir.
+EXIS is open-source macOS software licensed under the MIT License and provided "AS IS", without warranty of any kind, express or implied. You are solely responsible for how you configure and use the software on your Mac.
 
-## 2. Donanım ve Fan Kontrolü Açık Risk Onayı
+## 2. Hardware & Thermal Safety Disclosure
 
-- **Güncel Sürüm (Salt-Okunur Güvenlik Koruması):** Bu sürümde eski `setuid` fan yardımcısı kurulumu ve tüm AppleSMC fan yazma (`set` / `watch`) yolları güvenlik nedeniyle tüm katmanlarda **kapalıdır**. Canlı sıcaklık ve fan RPM izleme tamamen salt-okunurdur.
-- **İlerideki Ayrıcalıklı Fan Kontrolü (Developer ID + `SMAppService` + XPC):** Apple Developer ID sertifikasıyla imzalanmış kalıcı `SMAppService` + XPC servisi etkinleştirildiğinde dahi, macOS'un varsayılan fan eğrisini geçersiz kılmak donanım ısınması, termal kısılma (throttling) veya uzun vadeli fan aşınması riski taşır.
-- Fan kontrolü etkinleştirildiğinde kullanıcı;
-  1. Donanım sıcaklığının her zaman macOS'un yerel güvenlik sınırları içinde tutulması gerektiğini,
-  2. Sensör okuma hatası veya aşırı sıcaklıkta EXIS'in fanları fail-closed olarak **macOS Otomatik** moduna döndürdüğünü,
-  3. Fan hızı ayarlarının tamamen kendi açık onayı ve sorumluluğunda yapıldığını kabul eder.
+- **Zero-Root Read-Only Monitoring:** EXIS reads AppleSMC and IOKit fan RPM and temperature sensors in read-only mode without administrator privileges. Physical fan speed remains managed automatically by macOS.
+- **Thermal Profiles & Alerts:** Custom thermal profiles and thresholds in EXIS control monitoring alerts and AI workload guidance (such as recommending *Quiet & Cool* profiles on fanless MacBook Air systems). They do not override macOS kernel thermal protection.
+- **Legacy Fan Helper Recovery:** If an older setuid helper binary exists on disk from a prior release, EXIS never invokes speed-write commands (`set` / `watch`) and offers only **Restore Automatic** and explicitly confirmed **Remove Legacy Helper**.
 
-## 3. Model Silme ve Yapılandırma Değişiklikleri
+## 3. Model Deletion & Configuration Changes
 
-- EXIS, hiçbir kullanıcı modelini veya arka plan uygulamasını **açık kullanıcı onayı olmadan** kapatmaz ya da silmez.
-- Varsayılan model silme kipi güvenli moddur (Ollama `/api/delete` veya **macOS Çöp Kutusu**). Kalıcı ve artıksız silme çift onay gerektirir ve birden fazla modelin paylaştığı blob'ları (`ref_count > 1`) korur.
-- Ollama LaunchAgent plist ve AI ayar değişiklikleri yalnızca SHA-256 doğrulamalı `0700` yedek alındıktan ve fark (diff) kullanıcıya gösterildikten sonra atomik olarak uygulanır.
+- EXIS never terminates background applications or deletes local AI models without explicit user confirmation.
+- Default model deletion uses **Safe Mode** (Ollama `/api/delete` or macOS Trash). Permanent clean deletion requires explicit double confirmation and automatically preserves shared model blobs referenced by other installed models (`ref_count > 1`).
+- Ollama/AI configuration changes always create a `0700` SHA-256 backup snapshot, preview the Old → New diff, write atomically via `rename()`, and roll back automatically if the post-apply health check fails.

@@ -1,21 +1,20 @@
-# EXIS — Rakip ve Referans Analizi (Phase 5)
+# EXIS — Reference Landscape & Positioning Analysis
 
-Bu analiz, Apple Silicon yerel AI ve macOS sistem araçları ekosistemindeki beş güçlü referans ürünü **kod veya görsel kopyalama yapmadan** inceleyerek EXIS'in özgün konumunu netleştirir.
+This document benchmarks five respected macOS and local-AI tools (without copying any code or visuals) to define EXIS's distinct engineering focus.
 
-## Karşılaştırma Tablosu
+## Reference Comparison
 
-| Referans Ürün | Ne İyi? | Ne Zayıf? | EXIS'e Özgün Ne Alınmalı? |
-| --- | --- | --- | --- |
-| **exelban/stats** | macOS menü çubuğunda çok hafif, yerel AppKit hissi, sensör/RAM/CPU/GPU canlı izleme ve sade açık/koyu tema uyumu. | Yerel LLM farkındalığı yok (KV cache, Metal AI bütçesi, yüklü model veya Ollama/MLX bağlantısı yok); çok sayıda küçük menü widget'ı yeni kullanıcıyı yorabiliyor. | Menü çubuğu ve ana pencerenin **tek bir RAM ölçüm kaynağından** (`host_statistics64`) beslenmesi; sakin nötr macOS yüzeyleri ve `tabular-nums` sayısal kararlılık. |
-| **llmfit** | Donanım RAM/VRAM'ine göre hangi LLM boyutlarının ve kuantizasyonlarının sığacağını hızlı ve şeffaf biçimde hesaplaması. | Terminal/statik tahmin odaklı; gerçek zamanlı macOS bellek baskısını, Metal `recommendedMaxWorkingSetSize` sınırını, aktif swap artışını veya yerel disk modellerini yönetmiyor. | `Total ≈ Weights + KV + Overhead` + Metal GPU çalışma kümesi bütçesiyle **Rahat / Zor / Sığmaz** teşhisi ve her uyarı için **tek somut uygulanabilir öneri**. |
-| **LM Studio** | GGUF ve Apple Silicon MLX modellerini masaüstünde rahatça indirme, çalıştırma ve donanım yükünü görme; geliştirici dostu yerel OpenAI sunucusu. | Ağır Electron kabuğu; yalnızca kendi yönettiği modellere odaklanır, Ollama/Hugging Face/diğer araçlardaki dağınık disk alanını, paylaşılan blob'ları veya sistem termal durumunu birleştirmez. | Ollama, LM Studio, Hugging Face/MLX ve yerel GGUF klasörlerini **tek birleşik envanterde** gösterip gerçek dosya yolunu (`Bağ -> Hedef`) ve paylaşılan blob korumasını sunmak. |
-| **Ollama** | Yerel model çalıştırmada en yaygın CLI ve yerel HTTP API (`/api/tags`, `/api/ps`, `/api/show`), basit model yönetimi ve düşük sürtünme. | Varsayılan `f16` KV cache ve LaunchAgent ortam değişkenleri teknik olmayan kullanıcı için gizli; hangi modelin swap'a düştüğü, tok/sn farkı veya plist yedeği/geri alması yerleşik değil. | **"Önce Ölç -> Öner -> Uygula -> Tekrar Ölç"** döngüsü + `0700` SHA-256 yedekli, fark önizlemeli ve sağlık kontrolünde otomatik geri alan `TransactionEngine`. |
-| **Pearcleaner** | macOS uygulama kaldırmada tüm artık yolları (`Application Support`, `Caches`, `Preferences`, `Logs`, `LaunchAgents`) şeffafça listeleyip kullanıcı onayına sunması. | Genel uygulama kaldırıcıdır; yerel AI modellerinin paylaşılan katman (`ref_count`) yapısını veya EXIS'in yaptığı Ollama plist değişikliklerini orijinal yedeğe döndürmeyi bilmez. | Tek kaynak `ExisPaths` üzerinden **sıfır artıklı EXIS kaldırıcı**: önce EXIS ayarlarını geri yükleme seçeneği, kullanıcı AI modellerini varsayılan korumalı ayırma ve tam yol listesiyle temizleme. |
+| Reference Tool | Strengths | Gaps for Local AI on Apple Silicon | Original Takeaway for EXIS |
+| :--- | :--- | :--- | :--- |
+| **exelban/stats** | Lightweight native macOS menu bar utility, clean Light/Dark AppKit polish, live hardware sensors. | No local LLM awareness (KV cache sizing, Metal AI budget, active Ollama/MLX models, or swap diagnostics). | Single-source RAM telemetry (`host_statistics64`) shared identically between Menu Bar and main window; calm neutral surfaces and `tabular-nums`. |
+| **llmfit** | Transparent hardware-to-model quantization fit estimation. | Static/CLI-oriented; does not track live macOS memory pressure, Metal `recommendedMaxWorkingSetSize`, swap growth, or disk model inventories. | Exact `Total ≈ Weights + KV + Overhead` + Metal working-set diagnosis (**Comfortable / Tight / Does Not Fit**) with one concrete actionable recommendation. |
+| **LM Studio** | Smooth desktop workflow for running GGUF and Apple Silicon MLX models with a local OpenAI-compatible server. | Heavy Electron shell; manages only its own model directory and does not unify Ollama/Hugging Face disk usage, shared blobs, or system thermals. | Unified multi-provider inventory (Ollama, LM Studio, MLX/HF, local GGUF, loopback OpenAI) with real disk path inspection (`Symlink → Target`) and shared-blob `ref_count` protection. |
+| **Ollama** | Ubiquitous local LLM runtime and clean localhost HTTP API (`/api/tags`, `/api/ps`, `/api/show`). | Default `f16` KV cache and LaunchAgent env vars are opaque to most users; no built-in before/after benchmark correlation or plist rollback journal. | Reproducible **Measure → Recommend → Apply → Re-Measure** workflow backed by `exis-bench` and SHA-256 `0700` transactional rollback (`journal.jsonl`). |
+| **Pearcleaner** | Transparent macOS uninstaller listing exact user Library leftovers prior to removal. | General-purpose uninstaller; unaware of shared LLM blob reference counts or restoring EXIS-modified Ollama settings. | Single-source `ExisPaths` zero-leftover uninstaller that restores EXIS tuning backups first and strictly isolates user AI model directories as protected. |
 
-## EXIS'in Özgün Ürün Konumu
+## EXIS Product Identity
 
-EXIS, bu beş alanın hiçbirini kopyalamadan üç temel ihtiyacı tek bir hafif, %90+ Rust macOS kokpitinde birleştirir:
-
-1. **3 Saniyede Netlik:** Tek kaynaklı gerçek RAM, Metal GPU AI bütçesi, yüklü model ve sıcaklık/termal durum tek bakışta (okunamayan metrik asla sahte `0` olmaz).
-2. **Ölçülebilir Hız ve Tasarruf:** KV/VRAM teşhisi + tekrarlanabilir `exis-bench` (tok/sn, TTFT, GPU oranı, swap artışı, sıcaklık farkı) + 5 hazır hız/az-token profili + %100 geri alınabilir atomik işlemler.
-3. **Sıfır Korku, Sıfır Artık:** Fail-closed güvenlik (eski `setuid` fan yazmaları tüm katmanlarda kapalı), `PathGuard` + `ref_count` korumalı model silme ve tek tıkla sıfır artıklı tam kaldırma.
+EXIS combines these insights into one lightweight, **~94.5% Rust**, zero-root macOS cockpit built around three promises:
+1. **3-Second Clarity** (single-source RAM, Metal GPU budget, loaded model, thermal state — zero fake `0` fallbacks).
+2. **Measurable Speed & Efficiency** (KV fit math, reproducible `tok/s` + TTFT + swap + thermal benchmarks, 5 speed/low-token profiles, 100% reversible transactions).
+3. **Zero Fear, Zero Leftovers** (100% offline default, `PathGuard` + `ref_count` safe delete, and zero-leftover self-uninstaller).

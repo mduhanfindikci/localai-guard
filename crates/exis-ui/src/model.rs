@@ -174,6 +174,80 @@ impl Default for UiPrefsView {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiThermalProfile {
+    pub id: String,
+    pub name: String,
+    pub mode: String,
+    pub fixed_rpm: u32,
+    pub sensor_name: String,
+    pub start_temp: f64,
+    pub max_temp: f64,
+    pub builtin: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiThermalSettings {
+    pub active_profile_id: String,
+    pub auto_switch_mode: String,
+    pub thermal_guard_enabled: bool,
+    pub thermal_guard_mode: String,
+    pub profiles: Vec<UiThermalProfile>,
+}
+
+impl Default for UiThermalSettings {
+    fn default() -> Self {
+        Self {
+            active_profile_id: "auto".into(),
+            auto_switch_mode: "off".into(),
+            thermal_guard_enabled: true,
+            thermal_guard_mode: "soft".into(),
+            profiles: vec![
+                UiThermalProfile {
+                    id: "auto".into(),
+                    name: "Automatic (macOS)".into(),
+                    mode: "auto".into(),
+                    fixed_rpm: 1000,
+                    sensor_name: "CPU Core Average".into(),
+                    start_temp: 55.0,
+                    max_temp: 82.0,
+                    builtin: true,
+                },
+                UiThermalProfile {
+                    id: "quiet".into(),
+                    name: "Quiet Target (1500 RPM)".into(),
+                    mode: "fixed".into(),
+                    fixed_rpm: 1500,
+                    sensor_name: "CPU Core Average".into(),
+                    start_temp: 55.0,
+                    max_temp: 82.0,
+                    builtin: true,
+                },
+                UiThermalProfile {
+                    id: "ai_cool".into(),
+                    name: "Balanced AI Curve (52–78 °C)".into(),
+                    mode: "sensor".into(),
+                    fixed_rpm: 3000,
+                    sensor_name: "CPU Core Average".into(),
+                    start_temp: 52.0,
+                    max_temp: 78.0,
+                    builtin: true,
+                },
+                UiThermalProfile {
+                    id: "max".into(),
+                    name: "Performance Ceiling (Max)".into(),
+                    mode: "fixed".into(),
+                    fixed_rpm: 4900,
+                    sensor_name: "CPU Core Average".into(),
+                    start_temp: 50.0,
+                    max_temp: 75.0,
+                    builtin: true,
+                },
+            ],
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiRenderInput {
     pub lang: Lang,
     pub app_version: String,
@@ -193,6 +267,8 @@ pub struct UiRenderInput {
     pub cloud_savings: Option<CloudSavingsEstimate>,
     pub status_message: Option<String>,
     pub prefs: UiPrefsView,
+    #[serde(default)]
+    pub thermal_settings: UiThermalSettings,
 }
 
 impl UiRenderInput {

@@ -7,7 +7,7 @@ pub mod render;
 pub use i18n::{tr, Lang};
 pub use model::{
     LoadState, OnboardingScenario, TabId, UiEngineItem, UiOllamaTuning, UiPortItem, UiPrefsView,
-    UiProcItem, UiRenderInput, UiSnapshotSummary,
+    UiProcItem, UiRenderInput, UiSnapshotSummary, UiThermalProfile, UiThermalSettings,
 };
 pub use render::{esc_html, fmt_bytes, fmt_temp_metric, render_app, render_onboarding};
 
@@ -95,6 +95,7 @@ mod tests {
             cloud_savings: None,
             status_message: None,
             prefs: UiPrefsView::default(),
+            thermal_settings: UiThermalSettings::default(),
         }
     }
 
@@ -155,5 +156,32 @@ mod tests {
             assert!(h_err.contains("host_statistics64 failed"));
             assert!(h_err.contains("data-action=\"refresh\""));
         }
+    }
+
+    #[test]
+    fn fan_tab_renders_thermal_profiles_load_meter_and_sensors_with_strict_csp() {
+        let mut inp = sample_input(false);
+        inp.active_tab = TabId::Fan;
+        if let Some(ref mut s) = inp.snapshot {
+            s.fans.push(exis_core::FanReading {
+                name: "Fan 0".into(),
+                current_rpm: Metric::Value(2950),
+                min_rpm: Metric::Value(1000),
+                max_rpm: Metric::Value(4900),
+            });
+            s.sensors.push(exis_core::TempSensorReading {
+                name: "CPU Core Average".into(),
+                category: "CPU".into(),
+                icon: "cpu".into(),
+                temp_c: Metric::Value(54.5),
+            });
+        }
+        let html = render_app(&inp);
+        assert!(html.contains("meter-fill w-50"));
+        assert!(html.contains("select-thermal-profile"));
+        assert!(html.contains("create-thermal-profile"));
+        assert!(html.contains("set-thermal-guard-mode"));
+        assert!(html.contains("CPU Core Average"));
+        assert!(!html.contains("style=") && !html.contains("onclick="));
     }
 }

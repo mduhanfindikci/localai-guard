@@ -1,34 +1,35 @@
-# EXIS — Sıfır Artıklı Kaldırma Rehberi (Zero-Leftover Uninstall)
+# EXIS — Zero-Leftover Uninstall Guide
 
-EXIS'in sisteminizde oluşturduğu her dosya ve klasör tek bir kaynakta (`crates/exis-macos/src/paths.rs` → `ExisPaths`) tanımlıdır.
+Every file and directory managed by EXIS is defined in a single source of truth: [`crates/exis-macos/src/paths.rs`](../crates/exis-macos/src/paths.rs) (`ExisPaths`).
 
-## 1. Uygulama İçi Sıfır Artıklı Kaldırma (Önerilen)
+## 1. In-App Zero-Leftover Uninstaller (Recommended)
 
-1. EXIS içinde **Tercihler → EXIS'i Tamamen Kaldır (Sıfır Artık) → Kaldırma Önizlemesini Aç...** yolunu açın.
-2. Önizleme penceresinde şu üç aşamayı açıkça görürsünüz:
-   - **Adım 1 (İsteğe bağlı, varsayılan açık):** EXIS'in dokunduğu Ollama/AI ayarlarını SHA-256 doğrulamalı orijinal yedeklerden geri yükler.
-   - **Adım 2 (Korunan Kullanıcı Verileri):** `~/.ollama`, `~/.lmstudio`, `~/.cache/huggingface`, `~/Models` ve `~/jan` dizinlerindeki kendi AI modelleriniz ve kurulumlarınız açıkça ayrı listelenir ve **asla silinmez**.
-   - **Adım 3 (EXIS Dosyaları):** Yalnızca EXIS'e ait tüm konumlar şeffaf biçimde kaldırılır ve sonuç raporu gösterilir.
+1. Open **Preferences → Completely Uninstall EXIS (Zero Leftovers) → Open Uninstall Preview...**
+2. Review the transparent three-step summary:
+   - **Step 1 (Optional, enabled by default):** Restores any Ollama/AI configuration files edited by EXIS back to their SHA-256 verified original backups.
+   - **Step 2 (Protected User AI Data):** Your local model directories (`~/.ollama`, `~/.lmstudio`, `~/.cache/huggingface`, `~/Models`, `~/jan`) are listed separately as **Protected** and are **never deleted** by the EXIS uninstaller.
+   - **Step 3 (EXIS-Owned Locations):** Removes all EXIS files listed below and reports every removed path.
 
-## 2. EXIS'e Ait Tüm Konumlar (`ExisPaths`)
+## 2. Complete `ExisPaths` Location Table
 
-| Konum | Açıklama |
-| --- | --- |
-| `~/.config/exis/` | EXIS uygulama tercihleri (`config.json`) |
-| `~/.config/localai-guard/` | Eski sürümden kalma yapılandırma klasörü (varsa) |
-| `~/Library/Application Support/com.mduhanfindikci.exis/` | `0700` yedekler (`backups/`) ve `journal.jsonl` |
-| `~/Library/Preferences/com.mduhanfindikci.exis.plist` | macOS tercih plist dosyası (varsa) |
-| `~/Library/Caches/com.mduhanfindikci.exis/` | WebKit / uygulama önbelleği |
-| `~/Library/Logs/EXIS/` | Yerel günlükler (varsa) |
-| `~/Library/LaunchAgents/com.mduhanfindikci.exis.plist` | Oturum başlangıç kaydı (varsa) |
-| Keychain servisi `com.mduhanfindikci.exis` | Varsa yerel anahtar zinciri kaydı |
-| `/Applications/EXIS.app` | Yalnızca kullanıcı seçerse macOS Çöp Kutusu'na taşınır |
-| `/Library/Application Support/EXIS/exis-fan-helper` | Eski `4750` yardımcı diskte varsa yalnızca açık yönetici onayıyla kaldırılır |
+| Path | Description |
+| :--- | :--- |
+| `~/.config/exis/` | EXIS configuration (`config.json`) |
+| `~/.config/localai-guard/` | Legacy config directory (if present) |
+| `~/Library/Application Support/com.mduhanfindikci.exis/` | `0700` configuration backups (`backups/`) and rollback journal (`journal.jsonl`) |
+| `~/Library/Preferences/com.mduhanfindikci.exis.plist` | macOS preferences plist (if present) |
+| `~/Library/Caches/com.mduhanfindikci.exis/` | WebKit / application cache |
+| `~/Library/Logs/EXIS/` | Local application logs (if present) |
+| `~/Library/LaunchAgents/com.mduhanfindikci.exis.plist` | Login item plist (if enabled) |
+| Keychain service `com.mduhanfindikci.exis` | Local generic keychain item (if present) |
+| `/Applications/EXIS.app` | Moved to macOS Trash only if explicitly selected |
+| `/Library/Application Support/EXIS/exis-fan-helper` | Legacy helper (if present on disk; requires explicit admin confirmation) |
 
-## 3. Terminal Üzerinden Temiz Kaldırma
+## 3. CLI Clean Uninstall Script
 
-Uygulamayı açmadan kaldırmak için depo içindeki betiği inceleyip çalıştırabilirsiniz:
+To preview or run user-level removal from Terminal:
 
 ```bash
+./scripts/uninstall-exis.sh --dry-run
 ./scripts/uninstall-exis.sh
 ```

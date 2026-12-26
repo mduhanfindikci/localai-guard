@@ -326,6 +326,53 @@
     } else if (action === 'restore-all-tx') {
       await invoke('restore_all_transactions', { restartOllama: true }).then(() => flashStatus('Tüm EXIS ayarları orijinale döndürüldü.')).catch((e) => flashStatus(String(e)));
       await renderView(true);
+    } else if (action === 'select-thermal-profile') {
+      if (!cfg) return;
+      cfg.active_preset_id = arg;
+      await invoke('save_config', { newCfg: cfg });
+      flashStatus('Termal profil güncellendi.');
+      await renderView(true);
+    } else if (action === 'delete-thermal-profile') {
+      if (!cfg) return;
+      cfg.presets = (cfg.presets || []).filter((p) => p.builtin || p.id !== arg);
+      if (cfg.active_preset_id === arg) cfg.active_preset_id = 'auto';
+      await invoke('save_config', { newCfg: cfg });
+      flashStatus('Özel termal profil silindi.');
+      await renderView(true);
+    } else if (action === 'set-thermal-guard-mode') {
+      if (!cfg) return;
+      cfg.thermal_guard_mode = arg;
+      await invoke('save_config', { newCfg: cfg });
+      await renderView(true);
+    } else if (action === 'set-auto-switch-mode') {
+      if (!cfg) return;
+      cfg.auto_switch_mode = arg;
+      cfg.ai_auto_cool = arg === 'ai';
+      cfg.stress_auto_cool = arg === 'stress';
+      await invoke('save_config', { newCfg: cfg });
+      await renderView(true);
+    } else if (action === 'create-thermal-profile') {
+      if (!cfg) return;
+      const name = String($('newThermalProfileName')?.value || '').trim();
+      if (!name) { flashStatus('Lütfen bir profil adı yazın.'); return; }
+      const startTemp = Number($('newThermalStartTemp')?.value || 55);
+      const maxTemp = Number($('newThermalMaxTemp')?.value || 82);
+      const id = 'custom_' + Date.now();
+      cfg.presets = cfg.presets || [];
+      cfg.presets.push({
+        id,
+        name,
+        mode: 'sensor',
+        fixed_rpm: 2400,
+        sensor_name: 'CPU Core Average',
+        start_temp: startTemp,
+        max_temp: Math.max(maxTemp, startTemp + 5),
+        builtin: false
+      });
+      cfg.active_preset_id = id;
+      await invoke('save_config', { newCfg: cfg });
+      flashStatus(`"${name}" profili eklendi.`);
+      await renderView(true);
     } else if (action === 'toggle-lang') {
       if (!cfg) return;
       cfg.lang = cfg.lang === 'en' ? 'tr' : 'en';

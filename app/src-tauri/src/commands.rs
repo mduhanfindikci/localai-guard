@@ -1279,6 +1279,26 @@ pub(crate) async fn render_exis_ui(
                 bar_show_ai: cfg.bar_show_ai,
                 swap_alert_gb: cfg.swap_alert_gb,
             },
+            thermal_settings: exis_ui::UiThermalSettings {
+                active_profile_id: cfg.active_preset_id.clone(),
+                auto_switch_mode: cfg.auto_switch_mode.clone(),
+                thermal_guard_enabled: cfg.thermal_guard_enabled,
+                thermal_guard_mode: cfg.thermal_guard_mode.clone(),
+                profiles: cfg
+                    .presets
+                    .iter()
+                    .map(|p| exis_ui::UiThermalProfile {
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        mode: p.mode.clone(),
+                        fixed_rpm: p.fixed_rpm,
+                        sensor_name: p.sensor_name.clone(),
+                        start_temp: p.start_temp,
+                        max_temp: p.max_temp,
+                        builtin: p.builtin,
+                    })
+                    .collect(),
+            },
         };
 
         let html = exis_ui::render_app(&ui_input);
