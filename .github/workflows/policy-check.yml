@@ -36,9 +36,14 @@ jobs:
           from pathlib import Path
           import sys
           errors = []
-          root = Path("app/src-tauri/src")
-          for p in sorted(list(root.glob("*.rs")) + list((root / "bin").glob("*.rs"))):
-              prod = p.read_text("utf-8").replace("\r\n", "\n").split("#[cfg(test)]\nmod tests")[0]
+          rs_files = sorted(
+              list(Path("app/src-tauri/src").rglob("*.rs"))
+              + list(Path("crates").rglob("*.rs"))
+          )
+          for p in rs_files:
+              text = p.read_text("utf-8").replace("\r\n", "\n")
+              prod = text.split("#[cfg(test)]\nmod tests")[0]
+              prod = prod.split('#[cfg(all(test, target_os = "macos"))]\nmod tests')[0]
               for idx, line in enumerate(prod.splitlines(), 1):
                   code = line.split("//", 1)[0]
                   if 'Command::new("' in code:
@@ -50,11 +55,11 @@ jobs:
           if errors:
               print("\n".join(errors))
               sys.exit(1)
-          print("OK: All production Command::new paths are absolute and zero unwrap/expect found.")
+          print(f"OK: Audited {len(rs_files)} Rust files — all production Command::new paths are absolute and zero unwrap/expect found.")
           PY
 
       - name: Run cargo-deny (advisories, bans, licenses, sources)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          manifest-path: app/src-tauri/Cargo.toml
+          manifest-path: Cargo.toml
           command: check advisories bans licenses sources

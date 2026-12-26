@@ -1,0 +1,16 @@
+[package]
+name = "exis-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Pure-Rust platform-independent telemetry, Metric<T>, memory, and thermal safety core for EXIS"
+
+[dependencies]
+# Serialization of core telemetry, metric, fit, optimizer, and transaction journal types (already in workspace lockfile; MIT OR Apache-2.0)
+serde = { version = "1", features = ["derive"] }
+# JSON serialization for append-only journal.jsonl transaction logs (already in workspace lockfile; MIT OR Apache-2.0)
+serde_json = "1"
+# SHA-256 integrity hashing for 0700 configuration backup snapshots before atomic mutation (already in workspace lockfile; MIT OR Apache-2.0)
+sha2 = "0.11"

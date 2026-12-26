@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/exis-core",
+    "crates/exis-macos",
+    "crates/exis-providers",
+    "crates/exis-bench",
+    "crates/exis-ui",
+    "app/src-tauri",
+]
+
+[workspace.package]
+version = "2.5.1"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/mduhanfindikci/exis"

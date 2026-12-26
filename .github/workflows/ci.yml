@@ -18,16 +18,9 @@ jobs:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "app/src-tauri -> target"
 
-      - name: 1. Run Rust unit tests
-        working-directory: app/src-tauri
-        run: cargo test --locked
-
-      - name: 2. Strict Clippy audit
-        working-directory: app/src-tauri
-        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: 1. Run Rust workspace formatting, unit tests & clippy
+        run: ./scripts/verify.sh
 
       - name: 3. Verify strict CSP & frontend assets
         run: |
@@ -111,15 +104,12 @@ jobs:
           EXEC_PATH="$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
           lipo -archs "$EXEC_PATH" | grep -qw "arm64"
 
-          HELPER_PATH="$APP_BUNDLE/Contents/MacOS/exis-fan-helper"
-          test -f "$HELPER_PATH"
-          lipo -archs "$HELPER_PATH" | grep -qw "arm64"
-          codesign --verify --strict "$HELPER_PATH"
+          test ! -e "$APP_BUNDLE/Contents/MacOS/exis-fan-helper"
           test -f "$APP_BUNDLE/Contents/Resources/LICENSE"
           test -f "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_LICENSES.md"
           test -f "$MOUNT_DIR/LICENSE"
           test -f "$MOUNT_DIR/THIRD_PARTY_LICENSES.md"
-          echo "OK: Bundle, imza, entitlements, lisans dosyaları, macOS 13.0 minimum, arm64 mimari doğrulandı."
+          echo "OK: Bundle, imza, entitlements, lisans dosyaları, macOS 13.0 minimum, arm64 mimari ve legacy helper yokluğu doğrulandı."
 
           rm -rf /tmp/EXIS-smoke.app
           cp -R "$APP_BUNDLE" /tmp/EXIS-smoke.app

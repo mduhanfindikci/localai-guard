@@ -1,3 +1,8 @@
+pub(crate) use exis_core::memory::MemoryBreakdown;
+pub(crate) use exis_core::metric::Metric;
+pub(crate) use exis_core::thermal::{
+    FanReading, LegacyHelperAudit, TempSensorReading, ThermalCapabilities,
+};
 use serde::{Deserialize, Serialize};
 
 // ==================== DATA MODELS ====================
@@ -44,14 +49,16 @@ pub(crate) struct OpenAiModel {
     pub(crate) id: String,
 }
 
+#[cfg(test)]
 #[derive(Serialize, Clone)]
 pub(crate) struct TempSensor {
     pub(crate) name: String,
     pub(crate) category: String,
-    pub(crate) icon: String, // "wifi" | "cpu" | "gpu" | "mem" | "power" | "ssd"
+    pub(crate) icon: String,
     pub(crate) temp_c: f64,
 }
 
+#[cfg(test)]
 #[derive(Serialize, Clone)]
 pub(crate) struct FanInfo {
     pub(crate) name: String,
@@ -89,6 +96,34 @@ pub(crate) struct CleanResult {
     pub(crate) reclaimed_bytes: u64,
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CommandError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+impl CommandError {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LegacyAutoRestoreResult {
+    pub(crate) restored: bool,
+    pub(crate) path: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LegacyUninstallResult {
+    pub(crate) removed: bool,
+    pub(crate) restored_auto: bool,
+    pub(crate) path: String,
+}
+
 #[derive(Serialize, Clone)]
 pub(crate) struct SystemSnapshot {
     pub(crate) chip_name: String,
@@ -96,8 +131,12 @@ pub(crate) struct SystemSnapshot {
     pub(crate) gpu_utilization_pct: Option<f32>,
     pub(crate) gpu_unified_mem_bytes: Option<u64>,
     pub(crate) gpu_updated_at_epoch: Option<u64>,
+    pub(crate) gpu_budget_metric: Metric<u64>,
+    pub(crate) gpu_utilization_metric: Metric<f32>,
+    pub(crate) gpu_unified_mem_metric: Metric<u64>,
     pub(crate) model_id: String,
     pub(crate) os_version: String,
+    pub(crate) memory_metric: Metric<MemoryBreakdown>,
     pub(crate) total_mem: u64,
     pub(crate) used_mem: u64,
     pub(crate) avail_mem: u64,
@@ -108,15 +147,21 @@ pub(crate) struct SystemSnapshot {
     pub(crate) ssd_avail: u64,
     pub(crate) ssd_total: u64,
     pub(crate) mem_pressure: String,
-    pub(crate) gpu_limit_gb: f64,
+    pub(crate) gpu_limit_gb: Option<f64>,
     pub(crate) cpu_temp_c: Option<f64>,
     pub(crate) gpu_temp_c: Option<f64>,
     pub(crate) ssd_temp_c: Option<f64>,
-    pub(crate) sensors: Vec<TempSensor>,
-    pub(crate) fans: Vec<FanInfo>,
+    pub(crate) cpu_temp_metric: Metric<f64>,
+    pub(crate) gpu_temp_metric: Metric<f64>,
+    pub(crate) ssd_temp_metric: Metric<f64>,
+    pub(crate) primary_fan_rpm_metric: Metric<u32>,
+    pub(crate) thermal_capabilities: ThermalCapabilities,
+    pub(crate) sensors: Vec<TempSensorReading>,
+    pub(crate) fans: Vec<FanReading>,
     pub(crate) fan_helper_ready: bool,
     pub(crate) fan_helper_installed: bool,
     pub(crate) fan_helper_outdated: bool,
+    pub(crate) legacy_fan_helper: LegacyHelperAudit,
     pub(crate) fan_safety_override: bool,
     pub(crate) fan_thermal_state: String,
     pub(crate) fan_ai_boost_active: bool,

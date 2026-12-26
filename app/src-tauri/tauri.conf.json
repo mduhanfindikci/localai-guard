@@ -12,10 +12,10 @@
       {
         "label": "main",
         "title": "EXIS",
-        "width": 920,
-        "height": 600,
+        "width": 960,
+        "height": 640,
         "minWidth": 860,
-        "minHeight": 540,
+        "minHeight": 560,
         "center": true,
         "visible": true,
         "resizable": true,

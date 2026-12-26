@@ -37,7 +37,11 @@ fn extract_ioreg_number_str<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
 fn extract_ioreg_f32(raw: &str, key: &str) -> Option<f32> {
     let num = extract_ioreg_number_str(raw, key)?;
     let parsed = num.parse::<f32>().ok()?;
-    if parsed.is_finite() { Some(parsed) } else { None }
+    if parsed.is_finite() {
+        Some(parsed)
+    } else {
+        None
+    }
 }
 
 fn extract_ioreg_u64(raw: &str, key: &str) -> Option<u64> {
@@ -75,10 +79,16 @@ pub(crate) fn parse_ioreg_gpu_output(raw: &str, updated_at_epoch: Option<u64>) -
 
     let unified_mem_bytes = extract_ioreg_u64(raw, "In use system memory")
         .or_else(|| extract_ioreg_u64(raw, "Alloc system memory"))
-        .or_else(|| extract_ioreg_u64(raw, "VRAM,totalMB").map(|mb| mb.saturating_mul(1024 * 1024)));
+        .or_else(|| {
+            extract_ioreg_u64(raw, "VRAM,totalMB").map(|mb| mb.saturating_mul(1024 * 1024))
+        });
 
     GpuTelemetry {
-        model: if model.is_empty() { "Apple Silicon GPU".into() } else { model },
+        model: if model.is_empty() {
+            "Apple Silicon GPU".into()
+        } else {
+            model
+        },
         utilization_pct,
         unified_mem_bytes,
         updated_at_epoch,

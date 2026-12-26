@@ -1,31 +1,14 @@
 use std::env;
 use std::ffi::{c_char, c_void};
 use std::process;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const MAX_FANS: u8 = 4;
+#[cfg(test)]
 const HARD_MIN_RPM: u32 = 800;
+#[cfg(test)]
 const HARD_MAX_RPM: u32 = 10_000;
-const MAX_REQUESTED_RPM: u32 = 20_000;
-const WATCHDOG_POLL_MS: u64 = 500;
-const MIN_HEARTBEAT_TIMEOUT_MS: u64 = 1_000;
-const MAX_HEARTBEAT_TIMEOUT_MS: u64 = 60_000;
-const POLLIN: i16 = 0x0001;
-const POLLERR: i16 = 0x0008;
-const POLLHUP: i16 = 0x0010;
-const POLLNVAL: i16 = 0x0020;
-
-const SIGHUP: i32 = 1;
-const SIGINT: i32 = 2;
-const SIGTERM: i32 = 15;
-
-static TERMINATE_REQUESTED: AtomicBool = AtomicBool::new(false);
-
-extern "C" fn handle_termination_signal(_sig: i32) {
-    TERMINATE_REQUESTED.store(true, Ordering::SeqCst);
-}
 
 #[link(name = "IOKit", kind = "framework")]
 extern "C" {
@@ -44,19 +27,8 @@ extern "C" {
     ) -> i32;
 }
 
-#[repr(C)]
-struct PollFd {
-    fd: i32,
-    events: i16,
-    revents: i16,
-}
-
 extern "C" {
     static mach_task_self_: u32;
-    fn getppid() -> i32;
-    fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
-    fn poll(fds: *mut PollFd, nfds: u32, timeout: i32) -> i32;
-    fn read(fd: i32, buf: *mut c_void, count: usize) -> isize;
 }
 
 #[repr(C)]
@@ -106,26 +78,22 @@ struct SmcKeyData {
 enum HelperCommand {
     Auto { fan_idx: u8 },
     AutoAll,
-    Set { fan_idx: u8, req_rpm: u32 },
-    Watch {
-        expected_ppid: i32,
-        heartbeat_timeout_ms: Option<u64>,
-    },
 }
 
 fn fourcc(k: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*k)
 }
 
-/// Strict allowlist of AppleSMC keys that this privileged helper may ever write.
-/// Any write attempt outside fan control keys is rejected unconditionally.
+/// Strict allowlist of AppleSMC keys that this recovery-only helper may write.
+/// Only automatic restoration keys (`F[0..3]Md`, `FS! `, `Ftst`) are permitted.
 fn is_allowed_write_key(key: &[u8; 4]) -> bool {
     if key == b"FS! " || key == b"Ftst" {
         return true;
     }
     key[0] == b'F'
         && (b'0'..(b'0' + MAX_FANS)).contains(&key[1])
-        && ((key[2] == b'M' && key[3] == b'd') || (key[2] == b'T' && key[3] == b'g'))
+        && key[2] == b'M'
+        && key[3] == b'd'
 }
 
 fn parse_fan_index(raw: &str) -> Result<u8, String> {
@@ -141,50 +109,14 @@ fn parse_fan_index(raw: &str) -> Result<u8, String> {
     Ok(idx)
 }
 
-fn parse_requested_rpm(raw: &str) -> Result<u32, String> {
-    let rpm: u32 = raw
-        .parse()
-        .map_err(|_| format!("Invalid RPM value: '{raw}'"))?;
-    if rpm == 0 || rpm > MAX_REQUESTED_RPM {
-        return Err(format!(
-            "Requested RPM {rpm} out of accepted input range (1..={MAX_REQUESTED_RPM})"
-        ));
-    }
-    Ok(rpm)
-}
-
-fn parse_ppid(raw: &str) -> Result<i32, String> {
-    let pid: i32 = raw
-        .parse()
-        .map_err(|_| format!("Invalid parent PID: '{raw}'"))?;
-    if pid <= 1 {
-        return Err(format!("Refusing invalid parent PID: {pid}"));
-    }
-    Ok(pid)
-}
-
-fn parse_heartbeat_timeout_ms(raw: &str) -> Result<u64, String> {
-    let ms: u64 = raw
-        .parse()
-        .map_err(|_| format!("Invalid heartbeat timeout (ms): '{raw}'"))?;
-    if !(MIN_HEARTBEAT_TIMEOUT_MS..=MAX_HEARTBEAT_TIMEOUT_MS).contains(&ms) {
-        return Err(format!(
-            "Heartbeat timeout {ms}ms out of range ({MIN_HEARTBEAT_TIMEOUT_MS}..={MAX_HEARTBEAT_TIMEOUT_MS})"
-        ));
-    }
-    Ok(ms)
-}
-
+#[cfg(test)]
 fn is_heartbeat_expired(elapsed: Duration, timeout_ms: u64) -> bool {
     elapsed >= Duration::from_millis(timeout_ms)
 }
 
 fn parse_cli_args(args: &[String]) -> Result<HelperCommand, String> {
     if args.len() < 2 {
-        return Err(
-            "Usage: exis-fan-helper <auto <fan_index> | auto-all | set <fan_index> <rpm> | watch <ppid>>"
-                .into(),
-        );
+        return Err("Usage: exis-fan-helper <auto <fan_index> | auto-all>".into());
     }
 
     match args[1].as_str() {
@@ -202,34 +134,19 @@ fn parse_cli_args(args: &[String]) -> Result<HelperCommand, String> {
             }
             Ok(HelperCommand::AutoAll)
         }
-        "set" => {
-            if args.len() != 4 {
-                return Err("Usage: exis-fan-helper set <fan_index> <rpm>".into());
-            }
-            Ok(HelperCommand::Set {
-                fan_idx: parse_fan_index(&args[2])?,
-                req_rpm: parse_requested_rpm(&args[3])?,
-            })
-        }
-        "watch" => {
-            if args.len() == 3 {
-                Ok(HelperCommand::Watch {
-                    expected_ppid: parse_ppid(&args[2])?,
-                    heartbeat_timeout_ms: None,
-                })
-            } else if args.len() == 4 {
-                Ok(HelperCommand::Watch {
-                    expected_ppid: parse_ppid(&args[2])?,
-                    heartbeat_timeout_ms: Some(parse_heartbeat_timeout_ms(&args[3])?),
-                })
-            } else {
-                Err("Usage: exis-fan-helper watch <ppid> [heartbeat_timeout_ms]".into())
-            }
-        }
+        "set" => Err(
+            "FAN_WRITE_DISABLED: Manual fan speed writes ('set') are disabled until a Developer ID signed SMAppService + XPC daemon ships."
+                .into(),
+        ),
+        "watch" => Err(
+            "FAN_WATCHDOG_DISABLED: Privileged watchdog ('watch') is disabled until a Developer ID signed SMAppService + XPC daemon ships."
+                .into(),
+        ),
         other => Err(format!("Unknown command: '{other}'")),
     }
 }
 
+#[cfg(test)]
 fn validate_watch_ppid(expected_ppid: i32, actual_ppid: i32) -> Result<(), String> {
     if expected_ppid <= 1 || actual_ppid <= 1 {
         return Err("Watchdog rejected: invalid parent PID".into());
@@ -242,14 +159,13 @@ fn validate_watch_ppid(expected_ppid: i32, actual_ppid: i32) -> Result<(), Strin
     Ok(())
 }
 
-/// Fail-closed hardware RPM bounds validator.
-/// Refuses manual control if SMC cannot report sane model-specific min/max RPM bounds.
-fn resolve_safe_rpm_bounds(
-    hw_min: Option<u32>,
-    hw_max: Option<u32>,
-) -> Result<(u32, u32), String> {
-    let min_raw = hw_min.ok_or_else(|| "Unable to read hardware minimum RPM from AppleSMC".to_string())?;
-    let max_raw = hw_max.ok_or_else(|| "Unable to read hardware maximum RPM from AppleSMC".to_string())?;
+/// Fail-closed hardware RPM bounds validator (retained for future SMAppService daemon reuse).
+#[cfg(test)]
+fn resolve_safe_rpm_bounds(hw_min: Option<u32>, hw_max: Option<u32>) -> Result<(u32, u32), String> {
+    let min_raw =
+        hw_min.ok_or_else(|| "Unable to read hardware minimum RPM from AppleSMC".to_string())?;
+    let max_raw =
+        hw_max.ok_or_else(|| "Unable to read hardware maximum RPM from AppleSMC".to_string())?;
 
     if min_raw == 0 || max_raw == 0 {
         return Err(format!(
@@ -266,15 +182,13 @@ fn resolve_safe_rpm_bounds(
     Ok((safe_min, max_raw))
 }
 
-fn clamp_target_rpm(
-    req_rpm: u32,
-    hw_min: Option<u32>,
-    hw_max: Option<u32>,
-) -> Result<u32, String> {
+#[cfg(test)]
+fn clamp_target_rpm(req_rpm: u32, hw_min: Option<u32>, hw_max: Option<u32>) -> Result<u32, String> {
     let (safe_min, safe_max) = resolve_safe_rpm_bounds(hw_min, hw_max)?;
     Ok(req_rpm.clamp(safe_min, safe_max))
 }
 
+#[cfg(test)]
 fn decode_rpm(bytes: &[u8; 32], size: u32, dtype: u32) -> Option<u32> {
     if dtype == fourcc(b"flt ") && size >= 4 {
         let v = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -290,6 +204,7 @@ fn decode_rpm(bytes: &[u8; 32], size: u32, dtype: u32) -> Option<u32> {
     None
 }
 
+#[cfg(test)]
 fn encode_rpm_payload(clamped_rpm: u32, size: u32, dtype: u32) -> Result<Vec<u8>, String> {
     if dtype == fourcc(b"flt ") && size >= 4 {
         Ok((clamped_rpm as f32).to_le_bytes().to_vec())
@@ -328,6 +243,7 @@ fn validate_fan_index_against_count(fan_idx: u8, fan_count: Option<u8>) -> Resul
     Ok(count)
 }
 
+#[cfg(test)]
 fn set_manual_fan_bit(current_mask: u16, fan_idx: u8) -> u16 {
     current_mask | (1u16 << fan_idx)
 }
@@ -530,87 +446,7 @@ unsafe fn restore_all_fans_auto(conn: u32) -> Result<(), String> {
     })
 }
 
-fn run_watchdog(expected_ppid: i32, heartbeat_timeout_ms: Option<u64>) -> Result<(), String> {
-    let actual_ppid = unsafe { getppid() };
-    validate_watch_ppid(expected_ppid, actual_ppid)?;
-
-    unsafe {
-        signal(SIGHUP, handle_termination_signal);
-        signal(SIGINT, handle_termination_signal);
-        signal(SIGTERM, handle_termination_signal);
-    }
-
-    let mut last_heartbeat = Instant::now();
-
-    while !TERMINATE_REQUESTED.load(Ordering::SeqCst) {
-        if unsafe { getppid() } != expected_ppid {
-            break;
-        }
-
-        if let Some(timeout_ms) = heartbeat_timeout_ms {
-            let mut pfd = PollFd {
-                fd: 0,
-                events: POLLIN,
-                revents: 0,
-            };
-            let pr = unsafe { poll(&mut pfd, 1, WATCHDOG_POLL_MS as i32) };
-            if pr > 0 {
-                if (pfd.revents & POLLIN) != 0 {
-                    let mut buf = [0u8; 64];
-                    let n = unsafe { read(0, buf.as_mut_ptr() as *mut c_void, buf.len()) };
-                    if n <= 0 {
-                        break;
-                    }
-                    last_heartbeat = Instant::now();
-                }
-                if (pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0 {
-                    break;
-                }
-            }
-            if is_heartbeat_expired(last_heartbeat.elapsed(), timeout_ms) {
-                break;
-            }
-        } else {
-            thread::sleep(Duration::from_millis(WATCHDOG_POLL_MS));
-        }
-    }
-
-    // Parent exited/crashed (SIGKILL), thermal heartbeat stalled, or termination signal received.
-    // Restore all fans to macOS Automatic immediately with bounded retries.
-    unsafe {
-        if let Ok(conn) = open_smc() {
-            let mut last_err = None;
-            for _ in 0..3 {
-                match restore_all_fans_auto(conn.0) {
-                    Ok(()) => {
-                        last_err = None;
-                        break;
-                    }
-                    Err(e) => {
-                        last_err = Some(e);
-                        thread::sleep(Duration::from_millis(100));
-                    }
-                }
-            }
-            if let Some(err) = last_err {
-                eprintln!("exis-fan-helper watchdog restore failed: {err}");
-            }
-        } else {
-            eprintln!("exis-fan-helper watchdog failed to open AppleSMC");
-        }
-    }
-    Ok(())
-}
-
 fn execute_smc_command(cmd: HelperCommand) -> Result<(), String> {
-    if let HelperCommand::Watch {
-        expected_ppid,
-        heartbeat_timeout_ms,
-    } = cmd
-    {
-        return run_watchdog(expected_ppid, heartbeat_timeout_ms);
-    }
-
     unsafe {
         let conn = open_smc()?;
         match cmd {
@@ -619,44 +455,6 @@ fn execute_smc_command(cmd: HelperCommand) -> Result<(), String> {
                 restore_single_fan_auto(conn.0, fan_idx)
             }
             HelperCommand::AutoAll => restore_all_fans_auto(conn.0),
-            HelperCommand::Set { fan_idx, req_rpm } => {
-                validate_fan_index_against_count(fan_idx, read_fan_count(conn.0))?;
-
-                let d = b'0' + fan_idx;
-                let k_md = [b'F', d, b'M', b'd'];
-                let k_tg = [b'F', d, b'T', b'g'];
-                let k_mn = [b'F', d, b'M', b'n'];
-                let k_mx = [b'F', d, b'M', b'x'];
-
-                let hw_min = smc_read(conn.0, &k_mn).and_then(|(b, s, t)| decode_rpm(&b, s, t));
-                let hw_max = smc_read(conn.0, &k_mx).and_then(|(b, s, t)| decode_rpm(&b, s, t));
-                let clamped = clamp_target_rpm(req_rpm, hw_min, hw_max)?;
-
-                // Unlock thermalmonitord on Apple Silicon if Ftst exists
-                if smc_key_info(conn.0, b"Ftst").is_some() {
-                    let _ = smc_write(conn.0, b"Ftst", &[1u8]);
-                    thread::sleep(Duration::from_millis(60));
-                }
-
-                // Enable manual mode on target fan without clearing other fans' FS! bits
-                if !smc_write(conn.0, &k_md, &[1u8]) {
-                    let mask = set_manual_fan_bit(read_fs_mask(conn.0), fan_idx);
-                    let _ = smc_write(conn.0, b"FS! ", &mask.to_be_bytes());
-                }
-
-                match smc_key_info(conn.0, &k_tg) {
-                    Some((size, dtype)) => {
-                        let payload = encode_rpm_payload(clamped, size, dtype)?;
-                        if smc_write(conn.0, &k_tg, &payload) {
-                            Ok(())
-                        } else {
-                            Err("SMC write rejected (run with root privileges)".into())
-                        }
-                    }
-                    None => Err("Target fan RPM SMC key not found".into()),
-                }
-            }
-            HelperCommand::Watch { .. } => unreachable!(),
         }
     }
 }
@@ -686,11 +484,14 @@ mod tests {
     }
 
     #[test]
-    fn allowlist_permits_only_fan_control_keys() {
+    fn allowlist_permits_only_auto_restore_keys() {
         for idx in 0..MAX_FANS {
             let d = b'0' + idx;
             assert!(is_allowed_write_key(&[b'F', d, b'M', b'd']));
-            assert!(is_allowed_write_key(&[b'F', d, b'T', b'g']));
+            assert!(
+                !is_allowed_write_key(&[b'F', d, b'T', b'g']),
+                "target RPM key F{idx}Tg must remain non-writable while fan writes are disabled"
+            );
         }
         assert!(is_allowed_write_key(b"FS! "));
         assert!(is_allowed_write_key(b"Ftst"));
@@ -698,8 +499,8 @@ mod tests {
 
     #[test]
     fn allowlist_rejects_arbitrary_and_out_of_range_keys() {
-        let forbidden: [&[u8; 4]; 8] = [
-            b"F4Md", b"F4Tg", b"F0Mn", b"F0Mx", b"FNum", b"TC0P", b"CH0B", b"B0PS",
+        let forbidden: [&[u8; 4]; 9] = [
+            b"F0Tg", b"F4Md", b"F4Tg", b"F0Mn", b"F0Mx", b"FNum", b"TC0P", b"CH0B", b"B0PS",
         ];
         for key in forbidden {
             assert!(
@@ -711,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn cli_rejects_invalid_and_extra_arguments_fail_closed() {
+    fn cli_rejects_set_watch_and_invalid_arguments_fail_closed() {
         assert!(parse_cli_args(&s(&["bin"])).is_err());
         assert!(parse_cli_args(&s(&["bin", "auto"])).is_err());
         assert!(parse_cli_args(&s(&["bin", "auto", "abc"])).is_err());
@@ -719,23 +520,19 @@ mod tests {
         assert!(parse_cli_args(&s(&["bin", "auto", "4"])).is_err());
         assert!(parse_cli_args(&s(&["bin", "auto", "0", "extra"])).is_err());
         assert!(parse_cli_args(&s(&["bin", "auto-all", "0"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "set", "0"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "set", "0", "abc"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "set", "0", "0"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "set", "0", "99999"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "set", "0", "2000", "extra"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "watch", "1"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "watch", "-5"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "0"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "500"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "999999"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "abc"])).is_err());
-        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "10000", "extra"])).is_err());
+
+        let set_err = parse_cli_args(&s(&["bin", "set", "0", "2000"])).unwrap_err();
+        assert!(set_err.contains("FAN_WRITE_DISABLED"));
+        let watch_err = parse_cli_args(&s(&["bin", "watch", "4242"])).unwrap_err();
+        assert!(watch_err.contains("FAN_WATCHDOG_DISABLED"));
+        let watch_hb_err = parse_cli_args(&s(&["bin", "watch", "4242", "10000"])).unwrap_err();
+        assert!(watch_hb_err.contains("FAN_WATCHDOG_DISABLED"));
+
         assert!(parse_cli_args(&s(&["bin", "shell", "whoami"])).is_err());
     }
 
     #[test]
-    fn cli_parses_valid_commands_strictly() {
+    fn cli_parses_valid_recovery_commands_strictly() {
         assert_eq!(
             parse_cli_args(&s(&["bin", "auto", "0"])).unwrap(),
             HelperCommand::Auto { fan_idx: 0 }
@@ -743,27 +540,6 @@ mod tests {
         assert_eq!(
             parse_cli_args(&s(&["bin", "auto-all"])).unwrap(),
             HelperCommand::AutoAll
-        );
-        assert_eq!(
-            parse_cli_args(&s(&["bin", "set", "1", "2200"])).unwrap(),
-            HelperCommand::Set {
-                fan_idx: 1,
-                req_rpm: 2200
-            }
-        );
-        assert_eq!(
-            parse_cli_args(&s(&["bin", "watch", "4242"])).unwrap(),
-            HelperCommand::Watch {
-                expected_ppid: 4242,
-                heartbeat_timeout_ms: None
-            }
-        );
-        assert_eq!(
-            parse_cli_args(&s(&["bin", "watch", "4242", "10000"])).unwrap(),
-            HelperCommand::Watch {
-                expected_ppid: 4242,
-                heartbeat_timeout_ms: Some(10_000)
-            }
         );
     }
 
@@ -787,8 +563,14 @@ mod tests {
 
         // M4 Mac mini typical bounds (1000..=4900)
         assert_eq!(clamp_target_rpm(500, Some(1000), Some(4900)).unwrap(), 1000);
-        assert_eq!(clamp_target_rpm(2000, Some(1000), Some(4900)).unwrap(), 2000);
-        assert_eq!(clamp_target_rpm(9000, Some(1000), Some(4900)).unwrap(), 4900);
+        assert_eq!(
+            clamp_target_rpm(2000, Some(1000), Some(4900)).unwrap(),
+            2000
+        );
+        assert_eq!(
+            clamp_target_rpm(9000, Some(1000), Some(4900)).unwrap(),
+            4900
+        );
 
         // Hard safety floor (800 RPM) even if hardware reports lower minimum
         assert_eq!(clamp_target_rpm(600, Some(500), Some(4000)).unwrap(), 800);

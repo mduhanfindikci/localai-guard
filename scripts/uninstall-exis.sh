@@ -2,6 +2,8 @@
 set -euo pipefail
 
 # EXIS Clean Uninstall Helper (Zero-Root User Data Removal)
+# Aligned 100% with crates/exis-macos/src/paths.rs (ExisPaths).
+# Never touches user AI model directories (~/.ollama, ~/.lmstudio, ~/.cache/huggingface, ~/Models, ~/jan).
 # Never invokes sudo automatically. Use --dry-run to preview actions, --yes to skip prompt.
 
 DRY_RUN=0
@@ -22,19 +24,36 @@ for arg in "$@"; do
 done
 
 PLIST="$HOME/Library/LaunchAgents/com.mduhanfindikci.exis.plist"
+PREFS_PLIST="$HOME/Library/Preferences/com.mduhanfindikci.exis.plist"
+APP_SUPPORT="$HOME/Library/Application Support/com.mduhanfindikci.exis"
+CACHES_DIR="$HOME/Library/Caches/com.mduhanfindikci.exis"
+LOGS_DIR="$HOME/Library/Logs/EXIS"
 CFG_DIR="$HOME/.config/exis"
 LEGACY_CFG_DIR="$HOME/.config/localai-guard"
 APP_PATH="/Applications/EXIS.app"
 LEGACY_HELPER="/Library/Application Support/EXIS/exis-fan-helper"
+KEYCHAIN_SVC="com.mduhanfindikci.exis"
 UID_NUM="$(/usr/bin/id -u)"
 
-echo "=== EXIS Clean Uninstall ==="
-echo "Targets to remove (if present):"
+echo "=== EXIS Zero-Leftover Clean Uninstall ==="
+echo "EXIS-owned targets (removed if present):"
 echo "  - Running EXIS app process"
 echo "  - $PLIST"
+echo "  - $PREFS_PLIST"
+echo "  - $APP_SUPPORT"
+echo "  - $CACHES_DIR"
+echo "  - $LOGS_DIR"
 echo "  - $CFG_DIR"
 echo "  - $LEGACY_CFG_DIR"
+echo "  - Keychain service: $KEYCHAIN_SVC"
 echo "  - $APP_PATH (if writable without root)"
+echo ""
+echo "Protected user AI directories (NEVER modified or deleted):"
+echo "  - $HOME/.ollama"
+echo "  - $HOME/.lmstudio"
+echo "  - $HOME/.cache/huggingface"
+echo "  - $HOME/Models"
+echo "  - $HOME/jan"
 
 if [ "$DRY_RUN" = "1" ]; then
   echo ""
@@ -65,15 +84,14 @@ if [ -f "$PLIST" ]; then
   echo "Removed: $PLIST"
 fi
 
-if [ -d "$CFG_DIR" ]; then
-  /bin/rm -rf "$CFG_DIR"
-  echo "Removed: $CFG_DIR"
-fi
+for target in "$PREFS_PLIST" "$APP_SUPPORT" "$CACHES_DIR" "$LOGS_DIR" "$CFG_DIR" "$LEGACY_CFG_DIR"; do
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    /bin/rm -rf "$target"
+    echo "Removed: $target"
+  fi
+done
 
-if [ -d "$LEGACY_CFG_DIR" ]; then
-  /bin/rm -rf "$LEGACY_CFG_DIR"
-  echo "Removed: $LEGACY_CFG_DIR"
-fi
+/usr/bin/security delete-generic-password -s "$KEYCHAIN_SVC" >/dev/null 2>&1 && echo "Removed Keychain item: $KEYCHAIN_SVC" || true
 
 if [ -d "$APP_PATH" ]; then
   if [ -w "$(dirname "$APP_PATH")" ] || [ -w "$APP_PATH" ]; then
@@ -92,4 +110,4 @@ if [ -e "$LEGACY_HELPER" ]; then
   echo "  sudo rmdir \"/Library/Application Support/EXIS\" 2>/dev/null || true"
 fi
 
-echo "EXIS user-level uninstall complete."
+echo "EXIS zero-leftover uninstall complete."

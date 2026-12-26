@@ -94,29 +94,41 @@ if [ "$REQUIRE_NOTARY" = "1" ]; then
   fi
 fi
 
-echo "==> [1/6] Running Rust unit tests & strict clippy audit..."
-(cd "$TAURI_DIR" && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
+echo "==> [1/6] Running Rust workspace fmt, unit tests & strict clippy audit..."
+(cd "$ROOT_DIR" && cargo fmt --all -- --check && cargo test --locked --workspace && cargo clippy --locked --workspace --all-targets -- -D warnings)
 
-echo "==> [2/6] Building release fan helper (exis-fan-helper) & EXIS.app bundle..."
-(cd "$TAURI_DIR" && cargo build --locked --release --bin exis-fan-helper)
+echo "==> [2/6] Building EXIS.app bundle (zero-root mode; main binary only)..."
+rm -rf "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" "$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
 # Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler
-(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app)
+(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app -- --bin exis)
 
-BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
-HELPER_BIN="$TAURI_DIR/target/release/exis-fan-helper"
-cp "$HELPER_BIN" "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
-chmod 755 "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
+if [ -d "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" ]; then
+  BUNDLE_APP="$ROOT_DIR/target/release/bundle/macos/$APP_NAME"
+else
+  BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
+fi
 
-# Copy license notices into EXIS.app BEFORE code signing so they are sealed by the signature
-for doc in LICENSE THIRD_PARTY_LICENSES.md; do
+# Strip any non-main workspace binaries that cargo-tauri copies into Contents/MacOS before signing,
+# then verify fail-closed that ONLY `exis` remains inside Contents/MacOS.
+find "$BUNDLE_APP/Contents/MacOS" -mindepth 1 ! -name "exis" -delete
+EXTRA_BINS="$(find "$BUNDLE_APP/Contents/MacOS" -mindepth 1 ! -name "exis" -print)"
+if [ -n "$EXTRA_BINS" ]; then
+  echo "ERROR: Unexpected extra binary in $BUNDLE_APP/Contents/MacOS: $EXTRA_BINS" >&2
+  exit 1
+fi
+
+# Copy license & legal notices into EXIS.app BEFORE code signing so they are sealed by the signature
+for doc in LICENSE THIRD_PARTY_LICENSES.md PRIVACY.md TERMS.md; do
   if [ ! -f "$ROOT_DIR/$doc" ]; then
-    echo "ERROR: Missing required license file: $ROOT_DIR/$doc" >&2
+    echo "ERROR: Missing required legal/license file: $ROOT_DIR/$doc" >&2
     exit 1
   fi
 done
 mkdir -p "$BUNDLE_APP/Contents/Resources"
 cp "$ROOT_DIR/LICENSE" "$BUNDLE_APP/Contents/Resources/LICENSE"
 cp "$ROOT_DIR/THIRD_PARTY_LICENSES.md" "$BUNDLE_APP/Contents/Resources/THIRD_PARTY_LICENSES.md"
+cp "$ROOT_DIR/PRIVACY.md" "$BUNDLE_APP/Contents/Resources/PRIVACY.md"
+cp "$ROOT_DIR/TERMS.md" "$BUNDLE_APP/Contents/Resources/TERMS.md"
 
 echo "==> [3/6] Code signing $APP_NAME (inside-out)..."
 if [ -n "$SIGN_ID" ]; then
@@ -148,6 +160,8 @@ rm -rf "$DIST_DIR" && mkdir -p "$DIST_DIR"
 cp -R "$BUNDLE_APP" "$STAGE_DIR/$APP_NAME"
 cp "$ROOT_DIR/LICENSE" "$STAGE_DIR/LICENSE"
 cp "$ROOT_DIR/THIRD_PARTY_LICENSES.md" "$STAGE_DIR/THIRD_PARTY_LICENSES.md"
+cp "$ROOT_DIR/PRIVACY.md" "$STAGE_DIR/PRIVACY.md"
+cp "$ROOT_DIR/TERMS.md" "$STAGE_DIR/TERMS.md"
 ln -s /Applications "$STAGE_DIR/Applications"
 hdiutil create -volname "EXIS v${VERSION}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DIST_DIR/$DMG_NAME"
 
@@ -161,7 +175,7 @@ if [ -n "$SIGN_ID" ]; then
   fi
 fi
 
-touch "$TAURI_DIR/target/.metadata_never_index"
+touch "$ROOT_DIR/target/.metadata_never_index" 2>/dev/null || true
 rm -rf "$BUNDLE_APP"
 
 echo "==> [6/6] Generating SHA-256 checksums..."

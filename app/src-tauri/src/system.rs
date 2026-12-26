@@ -2,6 +2,7 @@ use super::*;
 
 // ==================== SYSTEM TELEMETRY & APP CLEANER ====================
 
+#[cfg(test)]
 pub(crate) fn parse_mem_pressure(raw: &str) -> &'static str {
     match raw.trim() {
         "4" => "Kritik",
@@ -20,62 +21,24 @@ pub(crate) fn read_sysctl(key: &str) -> String {
         .unwrap_or_default()
 }
 
-#[cfg(target_os = "macos")]
-fn read_sysctl_u32_native(key: &std::ffi::CStr) -> Option<u32> {
-    use std::ffi::{c_char, c_int, c_void};
-    extern "C" {
-        fn sysctlbyname(
-            name: *const c_char,
-            oldp: *mut c_void,
-            oldlenp: *mut usize,
-            newp: *const c_void,
-            newlen: usize,
-        ) -> c_int;
-    }
-    let mut val: u32 = 0;
-    let mut len = std::mem::size_of::<u32>();
-    let rc = unsafe {
-        sysctlbyname(
-            key.as_ptr(),
-            (&mut val as *mut u32).cast::<c_void>(),
-            &mut len,
-            std::ptr::null(),
-            0,
-        )
-    };
-    if rc == 0 && len == std::mem::size_of::<u32>() {
-        Some(val)
-    } else {
-        None
-    }
-}
-
 pub(crate) fn read_mem_pressure_level() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(level) = read_sysctl_u32_native(c"kern.memorystatus_vm_pressure_level") {
-            return match level {
-                4 => "Kritik",
-                2 => "Uyarı",
-                1 => "Normal",
-                _ => "Bilinmiyor",
-            };
-        }
+    match exis_macos::read_memory_pressure_level() {
+        Metric::Value(4) => "Kritik",
+        Metric::Value(2) => "Uyarı",
+        Metric::Value(1) => "Normal",
+        _ => "Bilinmiyor",
     }
-    let raw = read_sysctl("kern.memorystatus_vm_pressure_level");
-    parse_mem_pressure(&raw)
 }
 
 pub(crate) fn read_gpu_wired_limit_mb() -> u64 {
     static WIRED_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *WIRED_MB.get_or_init(|| {
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(val) = read_sysctl_u32_native(c"iogpu.wired_limit_mb") {
-                return u64::from(val);
-            }
+        if let Some(val) = exis_macos::read_sysctl_u32(c"iogpu.wired_limit_mb") {
+            return u64::from(val);
         }
-        read_sysctl("iogpu.wired_limit_mb").parse::<u64>().unwrap_or(0)
+        read_sysctl("iogpu.wired_limit_mb")
+            .parse::<u64>()
+            .unwrap_or(0)
     })
 }
 
@@ -105,17 +68,67 @@ pub(crate) fn is_system_process(raw: &str) -> bool {
         return true;
     }
     const SYS_EXACT: &[&str] = &[
-        "mtlcompilerservice", "applespell", "mdworker", "mdworker_shared", "mds", "mds_stores",
-        "mdsync", "windowserver", "spotlight", "kernel_task", "launchd", "loginwindow",
-        "coreaudiod", "bluetoothd", "cloudd", "nsurlsessiond", "cfprefsd", "trustd",
-        "distnoted", "logd", "runningboardd", "coreservicesd", "iconservicesagent",
-        "iconservicesd", "bird", "photolibraryd", "mediaanalysisd", "assistantd", "siri",
-        "sirittsd", "siriactionsd", "controlcenter", "dock", "systemuiserver", "usernoted",
-        "fileproviderd", "rapportd", "sharingd", "locationd", "apfsd", "fseventsd", "timed",
-        "notifyd", "powerd", "thermald", "universalcontrol", "biomed", "wallpaperagent",
-        "wallpaperimageextension", "wallpapervideoextension", "corespotlightd", "screencaptureui",
-        "intelligenceplatformd", "triald", "contextstored", "routined", "suggestd",
-        "knowledge-agent", "exis", "localai-guard", "finder",
+        "mtlcompilerservice",
+        "applespell",
+        "mdworker",
+        "mdworker_shared",
+        "mds",
+        "mds_stores",
+        "mdsync",
+        "windowserver",
+        "spotlight",
+        "kernel_task",
+        "launchd",
+        "loginwindow",
+        "coreaudiod",
+        "bluetoothd",
+        "cloudd",
+        "nsurlsessiond",
+        "cfprefsd",
+        "trustd",
+        "distnoted",
+        "logd",
+        "runningboardd",
+        "coreservicesd",
+        "iconservicesagent",
+        "iconservicesd",
+        "bird",
+        "photolibraryd",
+        "mediaanalysisd",
+        "assistantd",
+        "siri",
+        "sirittsd",
+        "siriactionsd",
+        "controlcenter",
+        "dock",
+        "systemuiserver",
+        "usernoted",
+        "fileproviderd",
+        "rapportd",
+        "sharingd",
+        "locationd",
+        "apfsd",
+        "fseventsd",
+        "timed",
+        "notifyd",
+        "powerd",
+        "thermald",
+        "universalcontrol",
+        "biomed",
+        "wallpaperagent",
+        "wallpaperimageextension",
+        "wallpapervideoextension",
+        "corespotlightd",
+        "screencaptureui",
+        "intelligenceplatformd",
+        "triald",
+        "contextstored",
+        "routined",
+        "suggestd",
+        "knowledge-agent",
+        "exis",
+        "localai-guard",
+        "finder",
     ];
     SYS_EXACT.contains(&l.as_str())
 }
@@ -260,27 +273,61 @@ pub(crate) fn resolve_process_app_name(raw: &str, exe: Option<&Path>) -> String 
 }
 
 pub(crate) fn group_app_name(raw: &str) -> String {
-    if raw.starts_with("Google Chrome") { return "Google Chrome".into(); }
-    if raw.starts_with("Code Helper") || raw.starts_with("Visual Studio Code") { return "Visual Studio Code".into(); }
+    if raw.starts_with("Google Chrome") {
+        return "Google Chrome".into();
+    }
+    if raw.starts_with("Code Helper") || raw.starts_with("Visual Studio Code") {
+        return "Visual Studio Code".into();
+    }
     // Never map com.apple.WebKit to Safari (prevents ghost Safari entries!)
-    if raw == "Safari" || raw.starts_with("Safari ") { return "Safari".into(); }
-    if raw.eq_ignore_ascii_case("ollama") || raw.starts_with("Ollama") { return "Ollama".into(); }
-    if raw.starts_with("LM Studio") { return "LM Studio".into(); }
-    if raw.starts_with("Cursor") { return "Cursor".into(); }
-    if raw.starts_with("Slack") { return "Slack".into(); }
-    if raw.starts_with("Discord") { return "Discord".into(); }
-    if raw.starts_with("Spotify") { return "Spotify".into(); }
-    if raw.starts_with("Brave Browser") { return "Brave Browser".into(); }
-    if raw.starts_with("Firefox") || raw.starts_with("plugin-container") { return "Firefox".into(); }
-    if raw.starts_with("Arc") && (raw == "Arc" || raw.starts_with("Arc Helper")) { return "Arc".into(); }
-    if raw.starts_with("Telegram") { return "Telegram".into(); }
-    if raw.starts_with("WhatsApp") { return "WhatsApp".into(); }
-    if raw.starts_with("Notion") { return "Notion".into(); }
-    if raw.starts_with("Figma") { return "Figma".into(); }
+    if raw == "Safari" || raw.starts_with("Safari ") {
+        return "Safari".into();
+    }
+    if raw.eq_ignore_ascii_case("ollama") || raw.starts_with("Ollama") {
+        return "Ollama".into();
+    }
+    if raw.starts_with("LM Studio") {
+        return "LM Studio".into();
+    }
+    if raw.starts_with("Cursor") {
+        return "Cursor".into();
+    }
+    if raw.starts_with("Slack") {
+        return "Slack".into();
+    }
+    if raw.starts_with("Discord") {
+        return "Discord".into();
+    }
+    if raw.starts_with("Spotify") {
+        return "Spotify".into();
+    }
+    if raw.starts_with("Brave Browser") {
+        return "Brave Browser".into();
+    }
+    if raw.starts_with("Firefox") || raw.starts_with("plugin-container") {
+        return "Firefox".into();
+    }
+    if raw.starts_with("Arc") && (raw == "Arc" || raw.starts_with("Arc Helper")) {
+        return "Arc".into();
+    }
+    if raw.starts_with("Telegram") {
+        return "Telegram".into();
+    }
+    if raw.starts_with("WhatsApp") {
+        return "WhatsApp".into();
+    }
+    if raw.starts_with("Notion") {
+        return "Notion".into();
+    }
+    if raw.starts_with("Figma") {
+        return "Figma".into();
+    }
     if raw.contains(" Helper") {
         if let Some(base) = raw.split(" Helper").next() {
             let trimmed = base.trim();
-            if !trimmed.is_empty() { return trimmed.into(); }
+            if !trimmed.is_empty() {
+                return trimmed.into();
+            }
         }
     }
     raw.into()
@@ -288,12 +335,32 @@ pub(crate) fn group_app_name(raw: &str) -> String {
 
 pub(crate) fn canonical_closable_app(name: &str) -> Option<&'static str> {
     const CLOSABLE: &[&str] = &[
-        "Google Chrome", "Safari", "Arc", "Brave Browser", "Firefox",
-        "Slack", "Discord", "Spotify", "Telegram", "WhatsApp",
-        "Visual Studio Code", "Cursor", "Notion", "Figma",
-        "Microsoft Teams", "Zoom", "Mail", "Messages", "Music", "Photos", "Preview",
+        "Google Chrome",
+        "Safari",
+        "Arc",
+        "Brave Browser",
+        "Firefox",
+        "Slack",
+        "Discord",
+        "Spotify",
+        "Telegram",
+        "WhatsApp",
+        "Visual Studio Code",
+        "Cursor",
+        "Notion",
+        "Figma",
+        "Microsoft Teams",
+        "Zoom",
+        "Mail",
+        "Messages",
+        "Music",
+        "Photos",
+        "Preview",
     ];
-    CLOSABLE.iter().copied().find(|a| a.eq_ignore_ascii_case(name))
+    CLOSABLE
+        .iter()
+        .copied()
+        .find(|a| a.eq_ignore_ascii_case(name))
 }
 
 pub(crate) fn is_safely_closable_app(name: &str) -> bool {
@@ -312,12 +379,17 @@ pub(crate) fn quit_gui_app(app_name: &str) -> bool {
 
 pub(crate) fn fmt_bytes_short(bytes: u64) -> String {
     let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-    if gb >= 1.0 { format!("{:.1} GB", gb) } else { format!("{:.0} MB", bytes as f64 / (1024.0 * 1024.0)) }
+    if gb >= 1.0 {
+        format!("{:.1} GB", gb)
+    } else {
+        format!("{:.0} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
 }
 
 pub(crate) fn launch_agent_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join("Library/LaunchAgents/com.mduhanfindikci.exis.plist")
+    exis_macos::ExisPaths::current()
+        .map(|p| p.launch_agent_plist)
+        .unwrap_or_else(|| PathBuf::from("Library/LaunchAgents/com.mduhanfindikci.exis.plist"))
 }
 
 pub(crate) fn is_service_disabled_in_launchctl(output: &str, label: &str) -> bool {
@@ -393,13 +465,19 @@ pub(crate) fn set_launch_at_login_impl(enable: bool) {
     let plist = launch_agent_path();
     let uid = current_uid();
     let domain = format!("gui/{}", uid);
-    let _ = Command::new("/bin/launchctl").args(["bootout", &domain, &plist.to_string_lossy()]).output();
+    let _ = Command::new("/bin/launchctl")
+        .args(["bootout", &domain, &plist.to_string_lossy()])
+        .output();
     if !enable {
         let _ = fs::remove_file(&plist);
         return;
     }
     let app_bin = PathBuf::from("/Applications/EXIS.app/Contents/MacOS/exis");
-    let exe_path = if app_bin.exists() { app_bin } else { std::env::current_exe().unwrap_or(app_bin) };
+    let exe_path = if app_bin.exists() {
+        app_bin
+    } else {
+        std::env::current_exe().unwrap_or(app_bin)
+    };
     if let Some(parent) = plist.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -416,7 +494,10 @@ pub(crate) fn set_launch_at_login_impl(enable: bool) {
         opts.mode(0o644);
     }
     if let Ok(mut f) = opts.open(&tmp) {
-        if f.write_all(content.as_bytes()).and_then(|_| f.sync_all()).is_ok() {
+        if f.write_all(content.as_bytes())
+            .and_then(|_| f.sync_all())
+            .is_ok()
+        {
             drop(f);
             if fs::rename(&tmp, &plist).is_err() {
                 let _ = fs::remove_file(&tmp);
@@ -428,11 +509,16 @@ pub(crate) fn set_launch_at_login_impl(enable: bool) {
 }
 
 pub(crate) fn unload_ollama_impl() -> usize {
-    let Ok(models) = fetch_ollama_loaded() else { return 0; };
+    let Ok(models) = fetch_ollama_loaded() else {
+        return 0;
+    };
     let mut count = 0;
     for m in models {
         let payload = serde_json::json!({ "model": m.name, "keep_alive": 0 }).to_string();
-        if local_http_agent(Duration::from_secs(3)).post("http://127.0.0.1:11434/api/generate").header("Content-Type", "application/json").send(payload.as_str())
+        if local_http_agent(Duration::from_secs(3))
+            .post("http://127.0.0.1:11434/api/generate")
+            .header("Content-Type", "application/json")
+            .send(payload.as_str())
             .is_ok()
         {
             count += 1;
@@ -478,17 +564,27 @@ pub(crate) fn collect_snapshot_with_options(
     thermal_state: String,
     force_refresh: bool,
 ) -> SystemSnapshot {
-    use sysinfo::{CpuRefreshKind, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, UpdateKind};
+    use sysinfo::{CpuRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, UpdateKind};
 
     static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<Option<System>>> = std::sync::OnceLock::new();
     static CHIP_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+    // Single authoritative RAM source of truth (`exis-macos::vm_stats` + `exis-core::memory::compute_memory`)
+    let memory_metric = exis_macos::read_system_memory();
+    let (total_mem, used_mem, avail_mem, used_swap, total_swap, ram_pct) =
+        match memory_metric.value() {
+            Some(m) => (
+                m.total_bytes,
+                m.used_bytes,
+                m.available_bytes,
+                m.swap_used_bytes,
+                m.swap_total_bytes,
+                m.used_pct,
+            ),
+            None => (0, 0, 0, 0, 0, 0.0),
+        };
+
     let (
-        total_mem,
-        used_mem,
-        avail_mem,
-        used_swap,
-        total_swap,
         cpu_pct,
         chip_name,
         proc_totals,
@@ -507,7 +603,6 @@ pub(crate) fn collect_snapshot_with_options(
             .with_exe(UpdateKind::OnlyIfNotSet);
         if sys_guard.is_none() {
             let init_kind = RefreshKind::nothing()
-                .with_memory(MemoryRefreshKind::everything())
                 .with_cpu(CpuRefreshKind::everything())
                 .with_processes(proc_kind);
             if let Ok(mut s) = System::new_with_specifics(init_kind) {
@@ -516,24 +611,21 @@ pub(crate) fn collect_snapshot_with_options(
                 *sys_guard = Some(s);
             }
         } else if let Some(s) = sys_guard.as_mut() {
-            s.refresh_memory();
             s.refresh_cpu_usage();
             s.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
         }
 
-        let total_mem = sys_guard.as_ref().map_or(0, System::total_memory);
-        let used_mem = sys_guard.as_ref().map_or(0, System::used_memory);
-        let avail_mem = sys_guard.as_ref().map_or(0, System::available_memory);
-        let used_swap = sys_guard.as_ref().map_or(0, System::used_swap);
-        let total_swap = sys_guard.as_ref().map_or(0, System::total_swap);
         let cpu_pct = sys_guard.as_ref().map_or(0.0, System::global_cpu_usage);
         let chip_name = CHIP_NAME
             .get_or_init(|| {
-                sys_guard
-                    .as_ref()
-                    .and_then(|s| s.cpus().first())
-                    .map(|c| c.brand().trim().to_string())
-                    .filter(|s| !s.is_empty())
+                exis_macos::read_sysctl_string(c"machdep.cpu.brand_string")
+                    .or_else(|| {
+                        sys_guard
+                            .as_ref()
+                            .and_then(|s| s.cpus().first())
+                            .map(|c| c.brand().trim().to_string())
+                            .filter(|s| !s.is_empty())
+                    })
                     .unwrap_or_else(|| "Apple Silicon".into())
             })
             .clone();
@@ -552,22 +644,40 @@ pub(crate) fn collect_snapshot_with_options(
             let lower = raw_name.to_lowercase();
             let mem = proc_info.memory();
 
-            if lower.contains("lm studio") || lower == "lms" { lm_studio_proc = true; }
-            if lower.contains("llama-server") || lower.contains("llama-cli") || lower.contains("llama.cpp") { llama_cpp_mem += mem; }
-            if lower == "jan" || lower.contains("cortex") { jan_mem += mem; }
+            if lower.contains("lm studio") || lower == "lms" {
+                lm_studio_proc = true;
+            }
+            if lower.contains("llama-server")
+                || lower.contains("llama-cli")
+                || lower.contains("llama.cpp")
+            {
+                llama_cpp_mem += mem;
+            }
+            if lower == "jan" || lower.contains("cortex") {
+                jan_mem += mem;
+            }
             let mut is_mlx = false;
             let mut is_comfy = false;
             for arg in proc_info.cmd() {
                 let a = arg.to_string_lossy();
-                if !is_mlx && (a.contains("mlx_lm") || a.contains("mlx.server") || a.to_ascii_lowercase().contains("mlx_lm") || a.to_ascii_lowercase().contains("mlx.server")) {
+                if !is_mlx
+                    && (a.contains("mlx_lm")
+                        || a.contains("mlx.server")
+                        || a.to_ascii_lowercase().contains("mlx_lm")
+                        || a.to_ascii_lowercase().contains("mlx.server"))
+                {
                     is_mlx = true;
                 }
                 if !is_comfy && a.to_ascii_lowercase().contains("comfyui") {
                     is_comfy = true;
                 }
             }
-            if is_mlx { mlx_mem += mem; }
-            if is_comfy { comfy_mem += mem; }
+            if is_mlx {
+                mlx_mem += mem;
+            }
+            if is_comfy {
+                comfy_mem += mem;
+            }
 
             if cfg.hide_system_procs && is_system_process(&raw_name) {
                 continue;
@@ -580,11 +690,6 @@ pub(crate) fn collect_snapshot_with_options(
         }
 
         (
-            total_mem,
-            used_mem,
-            avail_mem,
-            used_swap,
-            total_swap,
             cpu_pct,
             chip_name,
             proc_totals,
@@ -597,27 +702,87 @@ pub(crate) fn collect_snapshot_with_options(
         )
     }; // SNAPSHOT_SYS mutex released immediately (~3ms) before I/O, SMC, GPU, ports & HTTP
 
-    let ram_pct = if total_mem > 0 { (used_mem as f64 / total_mem as f64) * 100.0 } else { 0.0 };
     let gpu_telemetry = read_apple_gpu_telemetry();
+    let metal_info = exis_macos::read_metal_gpu_info();
     let model_id = read_model_id();
     let os_version = read_os_version();
     let (ssd_avail, ssd_total) = read_root_disk_space(force_refresh);
     let mem_pressure = read_mem_pressure_level().to_string();
 
-    let wired_mb = read_gpu_wired_limit_mb();
-    let gpu_limit_gb = if wired_mb > 0 { wired_mb as f64 / 1024.0 } else { (total_mem as f64 / (1024.0 * 1024.0 * 1024.0)) * 0.75 };
+    let gpu_budget_metric = match metal_info.recommended_max_working_set_bytes {
+        Metric::Value(bytes) => Metric::Value(bytes),
+        other => {
+            let wired_mb = read_gpu_wired_limit_mb();
+            if wired_mb > 0 {
+                Metric::Value(wired_mb.saturating_mul(1024 * 1024))
+            } else {
+                other
+            }
+        }
+    };
+    let gpu_limit_gb = gpu_budget_metric
+        .copied_value()
+        .map(|b| b as f64 / (1024.0 * 1024.0 * 1024.0));
+    let gpu_model = metal_info
+        .device_name
+        .into_value()
+        .unwrap_or(gpu_telemetry.model);
+    let gpu_utilization_metric = match gpu_telemetry.utilization_pct {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("AGXAccelerator GPU kullanım metriği okunamadı".into()),
+    };
+    let gpu_unified_mem_metric = match gpu_telemetry.unified_mem_bytes {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("AGXAccelerator birleşik GPU belleği okunamadı".into()),
+    };
 
-    let (sensors, fans) = if force_refresh {
+    let hw = if force_refresh {
         mac_hw::refresh_and_cache_hw()
     } else {
         mac_hw::read_cached_hw_or_live(Duration::from_secs(2))
     };
+    let sensors = hw.sensors;
+    let fans = hw.fans;
+    let thermal_capabilities = hw.capabilities;
 
-    let cpu_temp_c = sensors.iter().find(|s| s.name == "CPU Core Average").map(|s| s.temp_c)
-        .or_else(|| sensors.iter().find(|s| s.category == "CPU").map(|s| s.temp_c));
-    let gpu_temp_c = sensors.iter().find(|s| s.name == "GPU Cluster Average").map(|s| s.temp_c)
-        .or_else(|| sensors.iter().find(|s| s.category == "GPU").map(|s| s.temp_c));
-    let ssd_temp_c = sensors.iter().find(|s| s.category == "Disk Sürücüleri").map(|s| s.temp_c);
+    let cpu_temp_c = sensors
+        .iter()
+        .find(|s| s.name == "CPU Core Average")
+        .and_then(|s| s.temp_c.copied_value())
+        .or_else(|| {
+            sensors
+                .iter()
+                .find(|s| s.category == "CPU")
+                .and_then(|s| s.temp_c.copied_value())
+        });
+    let gpu_temp_c = sensors
+        .iter()
+        .find(|s| s.name == "GPU Cluster Average")
+        .and_then(|s| s.temp_c.copied_value())
+        .or_else(|| {
+            sensors
+                .iter()
+                .find(|s| s.category == "GPU")
+                .and_then(|s| s.temp_c.copied_value())
+        });
+    let ssd_temp_c = sensors
+        .iter()
+        .find(|s| s.category == "Disk Sürücüleri")
+        .and_then(|s| s.temp_c.copied_value());
+
+    let cpu_temp_metric = match cpu_temp_c {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("CPU sıcaklık sensörü okunamadı".into()),
+    };
+    let gpu_temp_metric = match gpu_temp_c {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("GPU sıcaklık sensörü okunamadı".into()),
+    };
+    let ssd_temp_metric = match ssd_temp_c {
+        Some(v) => Metric::Value(v),
+        None => Metric::Unavailable("NVMe SSD sıcaklık sensörü okunamadı".into()),
+    };
+    let primary_fan_rpm_metric = exis_core::thermal::primary_fan_rpm_metric(&fans);
 
     let mut top_vec: Vec<(String, u64)> = proc_totals.into_iter().collect();
     top_vec.sort_by_key(|a| std::cmp::Reverse(a.1));
@@ -638,7 +803,11 @@ pub(crate) fn collect_snapshot_with_options(
     clean_vec.sort_by_key(|a| std::cmp::Reverse(a.1));
     let cleanable_apps = clean_vec
         .into_iter()
-        .map(|(name, mem_bytes)| ProcessEntry { name, mem_bytes, can_close: true })
+        .map(|(name, mem_bytes)| ProcessEntry {
+            name,
+            mem_bytes,
+            can_close: true,
+        })
         .collect();
 
     let ports = probe_ai_ports_parallel();
@@ -652,45 +821,111 @@ pub(crate) fn collect_snapshot_with_options(
         if let Ok(loaded) = fetch_ollama_loaded() {
             let active = !loaded.is_empty();
             let detail = if active {
-                loaded.iter().map(|m| format!("{} ({})", m.name, fmt_bytes_short(m.size))).collect::<Vec<_>>().join(", ")
+                loaded
+                    .iter()
+                    .map(|m| format!("{} ({})", m.name, fmt_bytes_short(m.size)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             } else {
-                if cfg.lang.eq_ignore_ascii_case("en") { "Active · Idle".into() } else { "Aktif · Beklemede".into() }
+                if cfg.lang.eq_ignore_ascii_case("en") {
+                    "Running · Idle".into()
+                } else {
+                    "Çalışıyor · Boşta".into()
+                }
             };
             ollama_loaded = loaded;
-            engines.push(ActiveEngine { name: "Ollama".into(), detail, active_workload: active });
+            engines.push(ActiveEngine {
+                name: "Ollama".into(),
+                detail,
+                active_workload: active,
+            });
         }
     }
-    if let Some(lm_models) = if lm_port_open { fetch_lm_studio_models() } else { None } {
+    if let Some(lm_models) = if lm_port_open {
+        fetch_lm_studio_models()
+    } else {
+        None
+    } {
         let active = !lm_models.is_empty();
         engines.push(ActiveEngine {
             name: "LM Studio".into(),
-            detail: if active { lm_models.into_iter().take(2).collect::<Vec<_>>().join(", ") } else { if cfg.lang.eq_ignore_ascii_case("en") { "Port 1234 open".into() } else { "Port 1234 açık".into() } },
+            detail: if active {
+                lm_models.into_iter().take(2).collect::<Vec<_>>().join(", ")
+            } else {
+                if cfg.lang.eq_ignore_ascii_case("en") {
+                    "Port 1234 open".into()
+                } else {
+                    "Port 1234 açık".into()
+                }
+            },
             active_workload: active,
         });
     } else if lm_studio_proc {
-        engines.push(ActiveEngine { name: "LM Studio".into(), detail: if cfg.lang.eq_ignore_ascii_case("en") { "App running".into() } else { "Uygulama açık".into() }, active_workload: false });
+        engines.push(ActiveEngine {
+            name: "LM Studio".into(),
+            detail: if cfg.lang.eq_ignore_ascii_case("en") {
+                "App running".into()
+            } else {
+                "Uygulama açık".into()
+            },
+            active_workload: false,
+        });
     }
     if llama_cpp_mem > 0 || ports.iter().any(|p| p.port == 8080 && p.open) {
-        engines.push(ActiveEngine { name: "llama.cpp".into(), detail: if llama_cpp_mem > 0 { fmt_bytes_short(llama_cpp_mem) } else { "Port 8080".into() }, active_workload: true });
+        engines.push(ActiveEngine {
+            name: "llama.cpp".into(),
+            detail: if llama_cpp_mem > 0 {
+                fmt_bytes_short(llama_cpp_mem)
+            } else {
+                "Port 8080".into()
+            },
+            active_workload: true,
+        });
     }
     if mlx_mem > 0 || ports.iter().any(|p| p.port == 8000 && p.open) {
-        engines.push(ActiveEngine { name: "Apple MLX".into(), detail: if mlx_mem > 0 { fmt_bytes_short(mlx_mem) } else { "Port 8000".into() }, active_workload: true });
+        engines.push(ActiveEngine {
+            name: "Apple MLX".into(),
+            detail: if mlx_mem > 0 {
+                fmt_bytes_short(mlx_mem)
+            } else {
+                "Port 8000".into()
+            },
+            active_workload: true,
+        });
     }
     if jan_mem > 0 {
-        engines.push(ActiveEngine { name: "Jan".into(), detail: fmt_bytes_short(jan_mem), active_workload: jan_mem > 512 * 1024 * 1024 });
+        engines.push(ActiveEngine {
+            name: "Jan".into(),
+            detail: fmt_bytes_short(jan_mem),
+            active_workload: jan_mem > 512 * 1024 * 1024,
+        });
     }
     if comfy_mem > 0 || ports.iter().any(|p| p.port == 8188 && p.open) {
-        engines.push(ActiveEngine { name: "ComfyUI".into(), detail: if comfy_mem > 0 { fmt_bytes_short(comfy_mem) } else { "Port 8188".into() }, active_workload: true });
+        engines.push(ActiveEngine {
+            name: "ComfyUI".into(),
+            detail: if comfy_mem > 0 {
+                fmt_bytes_short(comfy_mem)
+            } else {
+                "Port 8188".into()
+            },
+            active_workload: true,
+        });
     }
+
+    let legacy_fan_helper = audit_legacy_fan_helper();
 
     SystemSnapshot {
         chip_name,
-        gpu_model: gpu_telemetry.model,
+        gpu_model,
         gpu_utilization_pct: gpu_telemetry.utilization_pct,
         gpu_unified_mem_bytes: gpu_telemetry.unified_mem_bytes,
         gpu_updated_at_epoch: gpu_telemetry.updated_at_epoch,
+        gpu_budget_metric,
+        gpu_utilization_metric,
+        gpu_unified_mem_metric,
         model_id,
         os_version,
+        memory_metric,
         total_mem,
         used_mem,
         avail_mem,
@@ -705,17 +940,27 @@ pub(crate) fn collect_snapshot_with_options(
         cpu_temp_c,
         gpu_temp_c,
         ssd_temp_c,
+        cpu_temp_metric,
+        gpu_temp_metric,
+        ssd_temp_metric,
+        primary_fan_rpm_metric,
+        thermal_capabilities,
         sensors,
         fans,
-        fan_helper_ready: is_fan_helper_ready(),
-        fan_helper_installed: is_fan_helper_installed(),
-        fan_helper_outdated: is_fan_helper_outdated(),
+        fan_helper_ready: false,
+        fan_helper_installed: legacy_fan_helper.present,
+        fan_helper_outdated: legacy_fan_helper.present,
+        legacy_fan_helper,
         fan_safety_override: safety_override,
         fan_thermal_state: thermal_state,
         fan_ai_boost_active: ai_boost_active,
         engines,
         ollama_loaded,
-        installed_models: if ollama_port_open { fetch_installed_models_cached(force_refresh) } else { Vec::new() },
+        installed_models: if ollama_port_open {
+            fetch_installed_models_cached(force_refresh)
+        } else {
+            Vec::new()
+        },
         top_procs,
         cleanable_apps,
         ports,
@@ -723,22 +968,48 @@ pub(crate) fn collect_snapshot_with_options(
     }
 }
 
-pub(crate) fn format_tray_title(cfg: &AppConfig, ram_pct: f64, temp_c: Option<f64>, fan_rpm: Option<u32>, active_ai: usize) -> String {
-    let alert = ram_pct >= 88.0 || temp_c.unwrap_or(0.0) >= 85.0;
+pub(crate) fn format_tray_title(
+    cfg: &AppConfig,
+    ram_pct: Option<f64>,
+    temp_c: Option<f64>,
+    fan_rpm: Option<u32>,
+    active_ai: usize,
+) -> String {
+    let alert = ram_pct.is_some_and(|p| p >= 88.0) || temp_c.is_some_and(|t| t >= 85.0);
     let mut parts = Vec::new();
-    if cfg.bar_show_ram { parts.push(format!("{:.0}%", ram_pct)); }
+    if cfg.bar_show_ram {
+        if let Some(pct) = ram_pct {
+            parts.push(format!("{:.0}%", pct));
+        }
+    }
     if cfg.bar_show_temp {
         if let Some(c) = temp_c {
-            let (val, unit) = if cfg.use_fahrenheit { (c * 9.0 / 5.0 + 32.0, "°F") } else { (c, "°C") };
-            parts.push(if cfg.precise_temp { format!("{:.1}{}", val, unit) } else { format!("{:.0}{}", val, unit) });
+            let (val, unit) = if cfg.use_fahrenheit {
+                (c * 9.0 / 5.0 + 32.0, "°F")
+            } else {
+                (c, "°C")
+            };
+            parts.push(if cfg.precise_temp {
+                format!("{:.1}{}", val, unit)
+            } else {
+                format!("{:.0}{}", val, unit)
+            });
         }
     }
     if cfg.bar_show_fan {
-        if let Some(rpm) = fan_rpm { parts.push(format!("{}rpm", rpm)); }
+        if let Some(rpm) = fan_rpm {
+            parts.push(format!("{}rpm", rpm));
+        }
     }
-    if cfg.bar_show_ai && active_ai > 0 { parts.push(format!("{} AI", active_ai)); }
+    if cfg.bar_show_ai && active_ai > 0 {
+        parts.push(format!("{} AI", active_ai));
+    }
     if parts.is_empty() {
-        if alert { "!".into() } else { String::new() }
+        if alert {
+            "!".into()
+        } else {
+            String::new()
+        }
     } else if alert {
         format!("! {}", parts.join(" · "))
     } else {
@@ -747,7 +1018,10 @@ pub(crate) fn format_tray_title(cfg: &AppConfig, ram_pct: f64, temp_c: Option<f6
 }
 
 pub(crate) fn read_launchctl_env(key: &str) -> String {
-    Command::new("/bin/launchctl").args(["getenv", key]).output().ok()
+    Command::new("/bin/launchctl")
+        .args(["getenv", key])
+        .output()
+        .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default()
 }
@@ -785,20 +1059,16 @@ fn running_closable_apps(sys: &mut System) -> std::collections::HashSet<String> 
 
 pub(crate) fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
     let mut sys = System::new().ok();
-    let before_avail = sys
-        .as_mut()
-        .map(|s| {
-            s.refresh_memory();
-            s.available_memory()
-        })
-        .unwrap_or(0);
+    // Use the single authoritative RAM function before & after cleanup
+    let before_mem = exis_macos::read_system_memory().into_value();
 
-    let running_before = sys
-        .as_mut()
-        .map(running_closable_apps)
-        .unwrap_or_default();
+    let running_before = sys.as_mut().map(running_closable_apps).unwrap_or_default();
 
-    let unloaded_models = if unload_models { unload_ollama_impl() } else { 0 };
+    let unloaded_models = if unload_models {
+        unload_ollama_impl()
+    } else {
+        0
+    };
     let mut seen = std::collections::HashSet::new();
     let mut attempted = Vec::new();
     for app in apps {
@@ -819,7 +1089,10 @@ pub(crate) fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> Clean
         if let Some(s) = sys.as_mut() {
             let mut still_running = running_closable_apps(s);
             for _ in 0..10 {
-                if attempted.iter().all(|a| !still_running.contains(a.as_str())) {
+                if attempted
+                    .iter()
+                    .all(|a| !still_running.contains(a.as_str()))
+                {
                     break;
                 }
                 thread::sleep(Duration::from_millis(250));
@@ -836,14 +1109,11 @@ pub(crate) fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> Clean
         Vec::new()
     };
 
-    let after_avail = sys
-        .as_mut()
-        .map(|s| {
-            s.refresh_memory();
-            s.available_memory()
-        })
-        .unwrap_or(before_avail);
-    let reclaimed_bytes = after_avail.saturating_sub(before_avail);
+    let after_mem = exis_macos::read_system_memory().into_value();
+    let reclaimed_bytes = match (before_mem.as_ref(), after_mem.as_ref()) {
+        (Some(before), Some(after)) => exis_core::compute_reclaimed_bytes(before, after),
+        _ => 0,
+    };
 
     CleanResult {
         closed_apps: closed,

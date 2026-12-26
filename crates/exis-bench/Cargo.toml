@@ -1,0 +1,18 @@
+[package]
+name = "exis-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Reproducible local LLM benchmark runner with tok/s, TTFT, GPU offload, swap, and thermal correlation for EXIS"
+
+[dependencies]
+exis-core = { path = "../exis-core" }
+exis-macos = { path = "../exis-macos" }
+# Serialization of benchmark requests, metrics, and before/after comparisons (already in workspace lockfile; MIT OR Apache-2.0)
+serde = { version = "1", features = ["derive"] }
+# Parsing loopback Ollama and OpenAI-compatible JSON benchmark responses (already in workspace lockfile; MIT OR Apache-2.0)
+serde_json = "1"
+# Blocking HTTP client strictly limited to localhost/127.0.0.1 endpoints (already in workspace lockfile; MIT OR Apache-2.0)
+ureq = { version = "3", default-features = false }

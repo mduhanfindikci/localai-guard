@@ -1,0 +1,19 @@
+[package]
+name = "exis-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Universal local AI ModelProvider trait and Ollama, LM Studio, MLX/HuggingFace, GGUF, and local OpenAI-compatible adapters"
+
+[dependencies]
+exis-core = { path = "../exis-core" }
+exis-macos = { path = "../exis-macos" }
+# Serialization for unified model inventory & provider metadata (already in lockfile; MIT OR Apache-2.0)
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Loopback-only HTTP client for local AI APIs on 127.0.0.1 / localhost (already in lockfile; MIT OR Apache-2.0)
+ureq = { version = "3", default-features = false }
+# Safe bounded directory traversal for local model roots (already in lockfile; Unlicense OR MIT)
+walkdir = "2"
