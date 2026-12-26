@@ -702,6 +702,7 @@ dependencies = [
 name = "exis"
 version = "2.5.1"
 dependencies = [
+ "exis-bench",
  "exis-core",
  "exis-macos",
  "exis-providers",
@@ -714,10 +715,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "exis-bench"
+version = "2.5.1"
+dependencies = [
+ "exis-core",
+ "exis-macos",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "exis-core"
 version = "2.5.1"
 dependencies = [
  "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -821,6 +821,256 @@ pub(crate) async fn reveal_model_in_finder(
     .map_err(|e| format!("Finder açılamadı: {e}"))?
 }
 
+fn default_tx_engine() -> Result<exis_core::TransactionEngine, String> {
+    let paths = exis_macos::ExisPaths::current()
+        .ok_or_else(|| "HOME dizini okunamadığı için işlem günlüğü açılamadı.".to_string())?;
+    Ok(exis_core::TransactionEngine::new(
+        paths.backups_dir,
+        paths.journal_file,
+    ))
+}
+
+fn ollama_tuning_to_map(t: &OllamaTuning) -> std::collections::BTreeMap<String, String> {
+    let mut m = std::collections::BTreeMap::new();
+    m.insert(
+        "OLLAMA_FLASH_ATTENTION".into(),
+        if t.flash_attention { "1" } else { "0" }.into(),
+    );
+    m.insert("OLLAMA_KV_CACHE_TYPE".into(), t.kv_cache_type.clone());
+    m.insert("OLLAMA_KEEP_ALIVE".into(), t.keep_alive.clone());
+    m.insert(
+        "OLLAMA_MAX_LOADED_MODELS".into(),
+        t.max_loaded_models.clone(),
+    );
+    m.insert("OLLAMA_NUM_PARALLEL".into(), t.num_parallel.clone());
+    m
+}
+
+#[tauri::command]
+pub(crate) async fn diagnose_model_fit(
+    input: exis_core::ModelMemoryInput,
+) -> Result<exis_core::ModelFitDiagnosis, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mem = exis_macos::read_system_memory();
+        let (total_ram, avail_ram) = mem
+            .value()
+            .map(|m| (m.total_bytes, m.available_bytes))
+            .unwrap_or((0, 0));
+        let metal = exis_macos::read_metal_gpu_info();
+        let gpu_budget = metal
+            .recommended_max_working_set_bytes
+            .copied_value()
+            .unwrap_or(0);
+        let loaded_bytes: u64 = fetch_ollama_loaded()
+            .unwrap_or_default()
+            .iter()
+            .map(|m| m.size)
+            .sum();
+        let hw = exis_core::HardwareBudgetInput {
+            total_ram_bytes: total_ram,
+            available_ram_bytes: avail_ram,
+            reclaimable_loaded_ai_bytes: loaded_bytes,
+            metal_gpu_budget_bytes: gpu_budget,
+        };
+        exis_core::evaluate_model_fit(&input, &hw)
+    })
+    .await
+    .map_err(|e| format!("Model sığma teşhisi başarısız: {e}"))
+}
+
+#[tauri::command]
+pub(crate) fn estimate_local_savings(
+    input: exis_core::CloudSavingsInput,
+) -> exis_core::CloudSavingsEstimate {
+    exis_core::estimate_cloud_savings(&input)
+}
+
+#[tauri::command]
+pub(crate) fn list_optimization_profiles() -> Vec<exis_core::OptimizationProfile> {
+    exis_core::builtin_optimization_profiles()
+}
+
+#[tauri::command]
+pub(crate) async fn run_model_benchmark(
+    req: exis_bench::BenchmarkRequest,
+) -> Result<exis_bench::BenchmarkResult, String> {
+    tauri::async_runtime::spawn_blocking(move || exis_bench::run_benchmark(&req))
+        .await
+        .map_err(|e| format!("Hız testi görevi başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn preview_ollama_transaction(
+    tuning: OllamaTuning,
+) -> Result<exis_core::ConfigDiff, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let safe = sanitize_ollama_tuning(&tuning);
+        let current = get_ollama_tuning_impl();
+        let target = find_ollama_launch_agent()
+            .map(|(_, p)| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| "launchctl (oturum ortam değişkenleri)".into());
+        exis_core::ConfigDiff::from_maps(
+            target,
+            "Ollama AI bellek ve hız optimizasyonu",
+            &ollama_tuning_to_map(&current),
+            &ollama_tuning_to_map(&safe),
+        )
+    })
+    .await
+    .map_err(|e| format!("Değişiklik önizlemesi hazırlanamadı: {e}"))
+}
+
+#[tauri::command]
+pub(crate) async fn apply_ollama_transaction(
+    tuning: OllamaTuning,
+    restart_ollama: bool,
+    confirmed: Option<bool>,
+) -> Result<exis_core::JournalEntry, String> {
+    if !confirmed.unwrap_or(false) {
+        return Err("Değişiklikleri uygulamak için açık kullanıcı onayı gereklidir.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || -> Result<exis_core::JournalEntry, String> {
+        let safe = sanitize_ollama_tuning(&tuning);
+        let current = get_ollama_tuning_impl();
+        let engine = default_tx_engine()?;
+        let fa_val = if safe.flash_attention { "1" } else { "0" };
+        let pairs = [
+            ("OLLAMA_FLASH_ATTENTION", fa_val),
+            ("OLLAMA_KV_CACHE_TYPE", safe.kv_cache_type.as_str()),
+            ("OLLAMA_KEEP_ALIVE", safe.keep_alive.as_str()),
+            ("OLLAMA_MAX_LOADED_MODELS", safe.max_loaded_models.as_str()),
+            ("OLLAMA_NUM_PARALLEL", safe.num_parallel.as_str()),
+        ];
+
+        let Some((_, plist)) = find_ollama_launch_agent() else {
+            return Err(
+                "Ollama LaunchAgent plist dosyası bulunamadı; atomik işlem iptal edildi.".into(),
+            );
+        };
+        let diff = exis_core::ConfigDiff::from_maps(
+            plist.to_string_lossy().to_string(),
+            "Ollama LaunchAgent plist güncellemesi",
+            &ollama_tuning_to_map(&current),
+            &ollama_tuning_to_map(&safe),
+        );
+
+        // Prepare mutated plist bytes in a temp copy so TransactionEngine owns the backup + atomic rename + health rollback
+        let staged = engine
+            .backups_dir()
+            .join(format!("staged-{}.plist", std::process::id()));
+        fs::create_dir_all(engine.backups_dir())
+            .map_err(|e| format!("Geçici dizin açılamadı: {e}"))?;
+        fs::copy(&plist, &staged).map_err(|e| format!("Plist kopyalanamadı: {e}"))?;
+        for (k, v) in pairs {
+            write_plist_env(&staged, k, v);
+        }
+        let new_bytes = fs::read(&staged).map_err(|e| format!("Yeni plist okunamadı: {e}"))?;
+        let _ = fs::remove_file(&staged);
+
+        // Also keep legacy .exis-backup in sync for backward compatibility
+        let _ = backup_ollama_plist_if_missing(&plist);
+
+        let entry = engine.apply_atomic_with_health(&plist, &new_bytes, &diff, 0o644, || {
+            for (k, v) in pairs {
+                let _ = Command::new("/bin/launchctl")
+                    .args(["setenv", k, v])
+                    .output();
+            }
+            if restart_ollama {
+                control_ollama_impl("restart");
+                invalidate_installed_models_cache();
+                // Verify loopback Ollama health (up to 4s)
+                let agent: ureq::Agent = ureq::Agent::config_builder()
+                    .timeout_global(Some(Duration::from_millis(800)))
+                    .build()
+                    .into();
+                for _ in 0..5 {
+                    if agent
+                        .get("http://127.0.0.1:11434/api/version")
+                        .call()
+                        .is_ok()
+                    {
+                        return Ok(());
+                    }
+                    thread::sleep(Duration::from_millis(700));
+                }
+                return Err(
+                    "Ollama yeniden başlatıldıktan sonra sağlık kontrolüne yanıt vermedi.".into(),
+                );
+            }
+            Ok(())
+        })?;
+        Ok(entry)
+    })
+    .await
+    .map_err(|e| format!("Atomik Ollama işlemi başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn list_transaction_journal() -> Result<Vec<exis_core::JournalEntry>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let engine = default_tx_engine()?;
+        engine.list_entries()
+    })
+    .await
+    .map_err(|e| format!("İşlem günlüğü okunamadı: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn undo_last_transaction(
+    restart_ollama: Option<bool>,
+) -> Result<exis_core::JournalEntry, String> {
+    let restart = restart_ollama.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        let engine = default_tx_engine()?;
+        let rec = engine.undo_last()?;
+        if restart {
+            control_ollama_impl("restart");
+            invalidate_installed_models_cache();
+        }
+        Ok(rec)
+    })
+    .await
+    .map_err(|e| format!("Son işlem geri alınamadı: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn restore_transaction_point(
+    tx_id: String,
+    restart_ollama: Option<bool>,
+) -> Result<exis_core::JournalEntry, String> {
+    let restart = restart_ollama.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        let engine = default_tx_engine()?;
+        let rec = engine.restore_to(&tx_id)?;
+        if restart {
+            control_ollama_impl("restart");
+            invalidate_installed_models_cache();
+        }
+        Ok(rec)
+    })
+    .await
+    .map_err(|e| format!("Belirli noktaya dönülemedi: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn restore_all_transactions(
+    restart_ollama: Option<bool>,
+) -> Result<Vec<exis_core::JournalEntry>, String> {
+    let restart = restart_ollama.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        let engine = default_tx_engine()?;
+        let recs = engine.restore_all_to_original()?;
+        if restart && !recs.is_empty() {
+            control_ollama_impl("restart");
+            invalidate_installed_models_cache();
+        }
+        Ok(recs)
+    })
+    .await
+    .map_err(|e| format!("Tüm ayarlar orijinale döndürülemedi: {e}"))?
+}
+
 #[tauri::command]
 pub(crate) async fn quit_app(app: tauri::AppHandle) {
     app.exit(0);

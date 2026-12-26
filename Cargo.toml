@@ -4,6 +4,7 @@ members = [
     "crates/exis-core",
     "crates/exis-macos",
     "crates/exis-providers",
+    "crates/exis-bench",
     "app/src-tauri",
 ]
 

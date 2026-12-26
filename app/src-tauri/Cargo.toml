@@ -22,6 +22,7 @@ tauri-build = { version = "2", features = [] }
 exis-core = { path = "../../crates/exis-core" }
 exis-macos = { path = "../../crates/exis-macos" }
 exis-providers = { path = "../../crates/exis-providers" }
+exis-bench = { path = "../../crates/exis-bench" }
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
