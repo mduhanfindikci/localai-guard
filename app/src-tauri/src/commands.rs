@@ -1078,10 +1078,20 @@ pub(crate) async fn apply_ollama_transaction(
 pub(crate) async fn list_transaction_journal() -> Result<Vec<exis_core::JournalEntry>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let engine = default_tx_engine()?;
-        engine.list_entries()
+        engine.active_applied_entries()
     })
     .await
     .map_err(|e| format!("İşlem günlüğü okunamadı: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn prune_transaction_history() -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let engine = default_tx_engine()?;
+        engine.prune_reverted_history()
+    })
+    .await
+    .map_err(|e| format!("Geçmiş temizlenemedi: {e}"))?
 }
 
 #[tauri::command]
@@ -1235,9 +1245,14 @@ pub(crate) async fn render_exis_ui(
         );
         let debug_report = build_debug_report_text(&snap);
         let tuning = get_ollama_tuning_impl();
-        let journal = default_tx_engine()
-            .and_then(|e| e.list_entries())
-            .unwrap_or_default();
+        let (journal, archived_journal_count) = default_tx_engine()
+            .map(|e| {
+                let active = e.active_applied_entries().unwrap_or_default();
+                let all_len = e.list_entries().map(|v| v.len()).unwrap_or(0);
+                let archived = all_len.saturating_sub(active.len());
+                (active, archived)
+            })
+            .unwrap_or_else(|_| (Vec::new(), 0));
 
         let cloud_savings = req
             .bench_after
@@ -1351,6 +1366,7 @@ pub(crate) async fn render_exis_ui(
             }),
             pending_diff: req.pending_diff,
             journal,
+            archived_journal_count,
             cloud_savings,
             status_message: req.status_message,
             prefs: exis_ui::UiPrefsView {

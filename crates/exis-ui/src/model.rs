@@ -271,7 +271,11 @@ pub struct UiRenderInput {
     pub bench_after: Option<BenchmarkResult>,
     pub ollama_tuning: Option<UiOllamaTuning>,
     pub pending_diff: Option<ConfigDiff>,
+    /// Only currently active (un-reverted) transactions eligible for undo/restore.
     pub journal: Vec<JournalEntry>,
+    /// Reverted / historical entries count (for optional archive & prune).
+    #[serde(default)]
+    pub archived_journal_count: usize,
     pub cloud_savings: Option<CloudSavingsEstimate>,
     pub status_message: Option<String>,
     pub prefs: UiPrefsView,

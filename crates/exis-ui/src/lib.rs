@@ -96,6 +96,7 @@ mod tests {
             ollama_tuning: None,
             pending_diff: None,
             journal: Vec::new(),
+            archived_journal_count: 0,
             cloud_savings: None,
             status_message: None,
             prefs: UiPrefsView::default(),
@@ -184,6 +185,8 @@ mod tests {
         assert!(html.contains("meter-fill w-50"));
         assert!(html.contains("acc-group"));
         assert!(html.contains("set-thermal-guard-mode"));
+        assert!(html.contains("select-thermal-profile"));
+        assert!(html.contains("create-thermal-profile"));
         assert!(html.contains("CPU Core Average"));
         assert!(!html.contains("style=") && !html.contains("onclick="));
     }

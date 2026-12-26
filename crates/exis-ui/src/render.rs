@@ -826,16 +826,16 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
 fn render_tuning(out: &mut String, input: &UiRenderInput) {
     let lang = input.lang;
 
-    // 1. Speed & Low-Token Profiles (Selectable + Instant Preview & Apply)
+    // 1. Speed & Low-Token Profiles (Shows currently matching live profile + instant diff & apply)
     out.push_str("<article class=\"card\">");
     let _ = write!(
         out,
         "<div class=\"card-title\"><span>{}</span><span class=\"muted\">{}</span></div>",
         esc_html(tr(lang, "ai_profiles_title")),
         if lang == Lang::Tr {
-            "Ollama ortam değişkenlerini tek tıkla ayarlar (geri alınabilir)"
+            "Tek tıkla bellek/hız ayarı seç; her değişiklik SHA-256 yedekli ve geri alınabilir"
         } else {
-            "Applies reversible Ollama environment tuning in one click"
+            "One-click memory/speed profiles with SHA-256 backups and instant rollback"
         }
     );
     for (idx, p) in input.profiles.iter().enumerate() {
@@ -844,15 +844,30 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         } else {
             (&p.name_en, &p.summary_en)
         };
+        let matches_live = input.ollama_tuning.as_ref().is_some_and(|t| {
+            t.flash_attention == p.flash_attention
+                && t.kv_cache_type == p.kv_cache_type.as_env_str()
+                && t.keep_alive == p.keep_alive
+                && t.max_loaded_models == p.max_loaded_models.to_string()
+                && t.num_parallel == p.num_parallel.to_string()
+        });
         let is_selected = input.selected_profile_idx == Some(idx);
         let row_cls = if is_selected {
             "kv-row profile-row selected"
         } else {
             "kv-row profile-row"
         };
-        let btn_html = if is_selected {
+        let live_badge = if matches_live {
             format!(
                 "<span class=\"badge b-ok\">{}</span>",
+                if lang == Lang::Tr { "Aktif" } else { "Active" }
+            )
+        } else {
+            String::new()
+        };
+        let btn_html = if is_selected {
+            format!(
+                "<span class=\"badge b-norm\">{}</span>",
                 esc_html(tr(lang, "badge_selected"))
             )
         } else {
@@ -863,7 +878,7 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         };
         let _ = write!(
             out,
-            "<div class=\"{row_cls}\"><div><strong>{}</strong><div class=\"muted\">{}</div><div class=\"muted tabular\">Bağlam: {} · KV: {} · Keep-Alive: {} · Yanıt sınırı: {} token</div></div><div class=\"row-actions\">{btn_html}</div></div>",
+            "<div class=\"{row_cls}\"><div><strong>{}</strong><div class=\"muted\">{}</div><div class=\"muted tabular\">Bağlam: {} · KV: {} · Keep-Alive: {} · Yanıt sınırı: {} token</div></div><div class=\"row-actions\">{live_badge}{btn_html}</div></div>",
             esc_html(name),
             esc_html(summary),
             p.recommended_context,
@@ -873,7 +888,7 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         );
     }
 
-    // Selected profile diff & direct Apply button
+    // Selected profile / manual diff & direct Apply button
     if let Some(ref diff) = input.pending_diff {
         out.push_str("<div class=\"callout mt-8\">");
         let _ = write!(
@@ -890,9 +905,9 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
                 out,
                 "<div class=\"muted mt-8\">{}</div>",
                 if lang == Lang::Tr {
-                    "Ollama zaten bu profil ayarlarıyla çalışıyor; yine de onaylayıp yeniden başlatabilirsiniz."
+                    "Ollama zaten bu değerlerle çalışıyor; isterseniz Ollama'yı yeniden başlatarak doğrulayabilirsiniz."
                 } else {
-                    "Ollama already matches these settings; you can still apply and restart."
+                    "Ollama already matches these values; you may still apply and restart."
                 }
             );
         } else {
@@ -908,13 +923,105 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         }
         let _ = write!(
             out,
-            "<div class=\"row-actions mt-8\"><button type=\"button\" class=\"btn primary btn-sm\" data-action=\"apply-pending-diff\">{}</button></div></div>",
-            esc_html(tr(lang, "btn_apply_now"))
+            "<div class=\"row-actions mt-8\"><button type=\"button\" class=\"btn primary btn-sm\" data-action=\"apply-pending-diff\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"cancel-pending-diff\">{}</button></div></div>",
+            esc_html(tr(lang, "btn_apply_now")),
+            esc_html(tr(lang, "btn_cancel")),
         );
     }
     out.push_str("</article>");
 
-    // 2. Real Benchmark (Before -> Apply Profile -> After) + Live Ollama Settings
+    // 2. Interactive Manual Tuning with Scientific Explanations + Service Control
+    out.push_str("<article class=\"card mt-16\">");
+    let _ = write!(
+        out,
+        "<div class=\"card-title\"><span>{}</span><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"ctrl-ollama\" data-arg=\"start\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"ctrl-ollama\" data-arg=\"restart\">{}</button><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"ctrl-ollama\" data-arg=\"stop\">{}</button></div></div>",
+        if lang == Lang::Tr {
+            "2. İnce Ayarlar ve Bilimsel Etkileri (Ollama)"
+        } else {
+            "2. Manual Tuning & Scientific Impact (Ollama)"
+        },
+        if lang == Lang::Tr { "Başlat" } else { "Start" },
+        if lang == Lang::Tr { "Yeniden Başlat" } else { "Restart" },
+        if lang == Lang::Tr { "Durdur" } else { "Stop" },
+    );
+    if let Some(ref t) = input.ollama_tuning {
+        let fa_chk = if t.flash_attention { " checked" } else { "" };
+        let opt = |cur: &str, val: &str, lbl: &str| {
+            let sel = if cur == val { " selected" } else { "" };
+            format!("<option value=\"{val}\"{sel}>{}</option>", esc_html(lbl))
+        };
+        let _ = write!(
+            out,
+            "<div class=\"kv-row\"><div><strong>Flash Attention</strong><div class=\"muted\">{}</div></div><input type=\"checkbox\" id=\"manualFlashAttn\"{fa_chk} aria-label=\"Flash Attention\" /></div>",
+            if lang == Lang::Tr {
+                "Dikkat matrisi bellek karmaşıklığını O(N²)'den O(N)'e indirir; uzun bağlamda (8K–16K) daha düşük RAM ve daha hızlı ilk yanıt (TTFT) sağlar."
+            } else {
+                "Reduces attention scratch memory from O(N²) to O(N), lowering RAM overhead and cutting TTFT on 8K–16K contexts."
+            }
+        );
+        let _ = write!(
+            out,
+            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualKvCache\" class=\"input input-med\" aria-label=\"KV Cache\">{}{}{}</select></div>",
+            if lang == Lang::Tr { "KV Önbellek Sıkıştırması" } else { "KV Cache Quantization" },
+            if lang == Lang::Tr {
+                "Formül: 2 × katman × bağlam × kv_head × head_dim × bayt × paralel. f16 (2 B) yerine q8_0 (~1,06 B) KV belleğini ~%47 azaltır; q4_0 (~0,56 B) ~%72 tasarruf verir."
+            } else {
+                "Formula: 2 × layers × ctx × kv_heads × head_dim × bytes × parallel. q8_0 saves ~47% KV memory vs f16 with negligible quality loss; q4_0 saves ~72%."
+            },
+            opt(&t.kv_cache_type, "f16", "f16 (2 B · Varsayılan)"),
+            opt(&t.kv_cache_type, "q8_0", "q8_0 (1,06 B · Önerilen)"),
+            opt(&t.kv_cache_type, "q4_0", "q4_0 (0,56 B · Maks. Tasarruf)"),
+        );
+        let _ = write!(
+            out,
+            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualKeepAlive\" class=\"input input-med\" aria-label=\"Keep Alive\">{}{}{}{}</select></div>",
+            if lang == Lang::Tr { "Bellekte Sıcak Kalma (Keep-Alive)" } else { "Keep-Alive Duration" },
+            if lang == Lang::Tr {
+                "Son istekten sonra ağırlıkların RAM'de tutulma süresi. 0 hemen boşaltır (sonraki sohbette 1–4 sn yükleme); 15m ardışık kullanımda sıfır bekleme verir."
+            } else {
+                "How long weights stay resident in unified memory after a request. 0 frees RAM immediately (1–4s cold reload); 15m keeps interactive sessions instant."
+            },
+            opt(&t.keep_alive, "0", if lang == Lang::Tr { "0 (Hemen kapat)" } else { "0 (Unload now)" }),
+            opt(&t.keep_alive, "5m", if lang == Lang::Tr { "5 dakika" } else { "5 minutes" }),
+            opt(&t.keep_alive, "15m", if lang == Lang::Tr { "15 dakika" } else { "15 minutes" }),
+            opt(&t.keep_alive, "30m", if lang == Lang::Tr { "30 dakika" } else { "30 minutes" }),
+        );
+        let _ = write!(
+            out,
+            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualMaxModels\" class=\"input input-med\" aria-label=\"Max Loaded Models\">{}{}{}</select></div>",
+            if lang == Lang::Tr { "Aynı Anda Bellekteki Model Sayısı" } else { "Max Simultaneously Loaded Models" },
+            if lang == Lang::Tr {
+                "16 GB Mac'te 1 önerilir. 2+ model aynı anda RAM'de tutulursa Metal GPU çalışma kümesi (~10,7 GB) aşılır ve sistem SSD takasına (swap) düşerek hızı 5–10× düşürebilir."
+            } else {
+                "Keep at 1 on 16 GB Macs. Holding 2+ models concurrently can overflow Metal's GPU working set (~10.7 GB) and trigger 5–10× slower SSD swap."
+            },
+            opt(&t.max_loaded_models, "1", if lang == Lang::Tr { "1 model (Önerilen)" } else { "1 model (Recommended)" }),
+            opt(&t.max_loaded_models, "2", if lang == Lang::Tr { "2 model (24 GB+)" } else { "2 models (24 GB+)" }),
+            opt(&t.max_loaded_models, "3", if lang == Lang::Tr { "3 model (48 GB+)" } else { "3 models (48 GB+)" }),
+        );
+        let _ = write!(
+            out,
+            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualNumParallel\" class=\"input input-med\" aria-label=\"Parallel Requests\">{}{}{}</select></div>",
+            if lang == Lang::Tr { "Eşzamanlı İstek Slotu (Paralellik)" } else { "Concurrent Request Slots (Parallelism)" },
+            if lang == Lang::Tr {
+                "Tek kullanıcıda mutlaka 1 olmalı. Her ek slot tüm KV önbelleğini bellekte çarpar (2 → 2× KV RAM, 4 → 4× KV RAM); tek kişi kullanırken hız artırmaz, yalnızca bellek tüketir."
+            } else {
+                "Keep at 1 for single-user Macs. Each extra slot multiplies KV cache allocation linearly (2 → 2× KV RAM, 4 → 4× KV RAM) with zero single-stream speedup."
+            },
+            opt(&t.num_parallel, "1", if lang == Lang::Tr { "1 (Tek kullanıcı · En az RAM)" } else { "1 (Single user · Lowest RAM)" }),
+            opt(&t.num_parallel, "2", if lang == Lang::Tr { "2 (Çoklu istemci · 2× KV)" } else { "2 (Multi-client · 2× KV)" }),
+            opt(&t.num_parallel, "4", if lang == Lang::Tr { "4 (Sunucu · 4× KV)" } else { "4 (Server · 4× KV)" }),
+        );
+        let _ = write!(
+            out,
+            "<div class=\"card-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"preview-manual-tuning\">{}</button><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"apply-manual-tuning\">{}</button></div>",
+            if lang == Lang::Tr { "Değişikliği Önizle" } else { "Preview Diff" },
+            if lang == Lang::Tr { "Kaydet ve Ollama'yı Yeniden Başlat" } else { "Save & Restart Ollama" },
+        );
+    }
+    out.push_str("</article>");
+
+    // 3. Real Benchmark + 4. Active Change History & One-Click Rollback
     out.push_str("<div class=\"grid-2 mt-16\">");
 
     // Left: Real Guided Benchmark
@@ -922,7 +1029,11 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
     let _ = write!(
         out,
         "<div class=\"card-title\"><span>{}</span></div>",
-        esc_html(tr(lang, "ai_bench_title")),
+        if lang == Lang::Tr {
+            "3. Gerçek Hız Testi (Önce → Sonra)"
+        } else {
+            "3. Real Benchmark (Before → After)"
+        },
     );
 
     let models = input
@@ -993,9 +1104,9 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
                 out,
                 "<p class=\"muted mt-8\">{}</p>",
                 if lang == Lang::Tr {
-                    "Nasıl test edilir? Önce mevcut ayarla hızı ölç, sonra yukarıdan bir profil uygulayıp aynı modelle tekrar ölç. Gerçek tok/sn ve ilk yanıt farkını burada gör."
+                    "Önce mevcut hızı ölç, sonra yukarıdan bir profil veya ince ayar uygulayıp aynı modelle tekrar ölç; gerçek tok/sn, ilk yanıt (TTFT) ve swap farkını gör."
                 } else {
-                    "How to verify: Measure your current baseline, apply a profile above, then re-measure the same model to compare real tok/s, TTFT, and swap."
+                    "Measure baseline first, apply a profile or tuning above, then re-measure the same model to compare real tok/s, TTFT, and swap."
                 }
             );
         }
@@ -1049,62 +1160,80 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
     }
     out.push_str("</article>");
 
-    // Right: Active Ollama Environment Variables
-    out.push_str("<article class=\"card\">");
+    // Right: Active Un-Reverted Transactions & One-Click Rollback (Reverted items disappear cleanly!)
+    out.push_str("<article class=\"card card-flex\">");
     let _ = write!(
         out,
-        "<div class=\"card-title\"><span>{}</span></div>",
-        esc_html(tr(lang, "ai_ollama_title"))
-    );
-    if let Some(ref t) = input.ollama_tuning {
-        let _ = write!(
-            out,
-            "<div class=\"kv-row\"><span>Flash Attention</span><strong class=\"tabular\">{}</strong></div><div class=\"kv-row\"><span>KV Önbellek Tipi</span><strong class=\"tabular\">{}</strong></div><div class=\"kv-row\"><span>Bellekte Kalma (Keep-Alive)</span><strong class=\"tabular\">{}</strong></div><div class=\"kv-row\"><span>Maks. Yüklü Model</span><strong class=\"tabular\">{}</strong></div><div class=\"kv-row\"><span>Paralel İstek</span><strong class=\"tabular\">{}</strong></div>",
-            if t.flash_attention {
-                if lang == Lang::Tr { "Açık (1)" } else { "On (1)" }
-            } else if lang == Lang::Tr {
-                "Kapalı (0)"
-            } else {
-                "Off (0)"
-            },
-            esc_html(&t.kv_cache_type),
-            esc_html(&t.keep_alive),
-            esc_html(&t.max_loaded_models),
-            esc_html(&t.num_parallel),
-        );
-    }
-    out.push_str("</article></div>");
-
-    // 3. Transaction Journal & Atomic Rollback
-    out.push_str("<article class=\"card mt-16\">");
-    let _ = write!(
-        out,
-        "<div class=\"card-title\"><span>{}</span><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"undo-last-tx\"{}>{}</button><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"restore-all-tx\"{}>{}</button></div></div>",
-        esc_html(tr(lang, "ai_journal_title")),
-        if input.journal.is_empty() { " disabled" } else { "" },
-        esc_html(tr(lang, "btn_undo_last")),
-        if input.journal.is_empty() { " disabled" } else { "" },
-        esc_html(tr(lang, "btn_restore_all")),
+        "<div class=\"card-title\"><span>{}</span><span class=\"badge {} tabular\">{}</span></div><div class=\"card-body\">",
+        if lang == Lang::Tr {
+            "4. Aktif Değişiklikler ve Geri Alma"
+        } else {
+            "4. Active Changes & One-Click Rollback"
+        },
+        if input.journal.is_empty() { "b-ok" } else { "b-warn" },
+        if input.journal.is_empty() {
+            if lang == Lang::Tr { "İlk Halinde".into() } else { "Original".into() }
+        } else {
+            format!("{} {}", input.journal.len(), if lang == Lang::Tr { "aktif" } else { "active" })
+        },
     );
     if input.journal.is_empty() {
         let _ = write!(
             out,
             "<p class=\"muted\">{}</p>",
-            esc_html(tr(lang, "ai_journal_empty"))
+            if lang == Lang::Tr {
+                "Tüm Ollama ayarları orijinal halinde — geri alınacak aktif değişiklik yok."
+            } else {
+                "All Ollama settings are at their original state — no active changes to undo."
+            }
         );
     } else {
         for entry in input.journal.iter().rev().take(6) {
+            let diff_summary: String = if entry.diff.is_empty() {
+                entry.tx_id.clone()
+            } else {
+                entry
+                    .diff
+                    .iter()
+                    .take(3)
+                    .map(|d| {
+                        format!(
+                            "{}: {}→{}",
+                            d.key.trim_start_matches("OLLAMA_"),
+                            d.old_value.as_deref().unwrap_or("-"),
+                            d.new_value.as_deref().unwrap_or("-")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
             let _ = write!(
                 out,
-                "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted tabular\"><code>{}</code></div></div><button type=\"button\" class=\"btn btn-sm\" data-action=\"restore-tx-point\" data-arg=\"{}\">{}</button></div>",
+                "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted tabular\">{}</div></div><button type=\"button\" class=\"btn btn-sm\" data-action=\"restore-tx-point\" data-arg=\"{}\">{}</button></div>",
                 esc_html(&entry.summary),
+                esc_html(&diff_summary),
                 esc_html(&entry.tx_id),
-                esc_html(&entry.tx_id),
-                if lang == Lang::Tr { "Buraya Dön" } else { "Restore" }
+                if lang == Lang::Tr { "Geri Al" } else { "Revert" }
             );
         }
     }
-    out.push_str("</article>");
+    if input.archived_journal_count > 0 {
+        let _ = write!(
+            out,
+            "<div class=\"kv-row mt-8\"><span class=\"muted tabular\">{} {}</span><button type=\"button\" class=\"btn btn-sm\" data-action=\"prune-tx-history\">{}</button></div>",
+            input.archived_journal_count,
+            if lang == Lang::Tr { "eski geri alınmış kayıt arşivde" } else { "reverted record(s) in archive" },
+            if lang == Lang::Tr { "Arşivi Temizle" } else { "Clear Archive" }
+        );
+    }
+    let _ = write!(
+        out,
+        "</div><div class=\"card-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"undo-last-tx\"{}>{}</button><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"restore-all-tx\"{}>{}</button></div></article></div>",
+        if input.journal.is_empty() { " disabled" } else { "" },
+        esc_html(tr(lang, "btn_undo_last")),
+        if input.journal.is_empty() { " disabled" } else { "" },
+        esc_html(tr(lang, "btn_restore_all")),
+    );
 }
 
 fn fan_load_bucket_class(
@@ -1241,6 +1370,116 @@ fn render_fan(out: &mut String, input: &UiRenderInput) {
         tg_btn("soft", "95 °C", "95 °C"),
         tg_btn("late", "98 °C", "98 °C"),
         esc_html(tr(lang, "fan_zero_root_note")),
+    );
+
+    // 2. Saved Thermal & Fan Monitoring Profiles (Create / Select / Delete — persisted to config.json; read-only hardware RPM)
+    let live_cpu = input
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.cpu_temp_c.copied_value());
+    out.push_str("<article class=\"card mt-16\">");
+    let _ = write!(
+        out,
+        "<div class=\"card-title\"><span>{}</span><span class=\"badge b-norm\">{}</span></div>",
+        if lang == Lang::Tr {
+            "Termal ve Fan İzleme Profilleri"
+        } else {
+            "Saved Thermal & Fan Monitoring Profiles"
+        },
+        if lang == Lang::Tr {
+            "Donanım Yazma: Salt-Okunur (macOS Otomatik)"
+        } else {
+            "Hardware Write: Read-Only (macOS Automatic)"
+        },
+    );
+    for p in &ts.profiles {
+        let is_active = p.id == ts.active_profile_id;
+        let label = match (lang, p.id.as_str()) {
+            (Lang::Tr, "auto") => "Otomatik (macOS)".to_string(),
+            (Lang::En, "auto") => "Automatic (macOS)".to_string(),
+            (Lang::Tr, "quiet") => "Sessiz Hedef (1500 RPM)".to_string(),
+            (Lang::En, "quiet") => "Quiet Target (1500 RPM)".to_string(),
+            (Lang::Tr, "ai_cool") => "Dengeli AI Eğrisi (52–78 °C)".to_string(),
+            (Lang::En, "ai_cool") => "Balanced AI Curve (52–78 °C)".to_string(),
+            (Lang::Tr, "max") => "Yüksek Termal Tavan (Maks.)".to_string(),
+            (Lang::En, "max") => "Performance Ceiling (Max)".to_string(),
+            _ => p.name.clone(),
+        };
+        let spec = match p.mode.as_str() {
+            "fixed" => format!("{} RPM hedef", p.fixed_rpm),
+            "sensor" => format!(
+                "{} · {:.0} °C → {:.0} °C",
+                p.sensor_name, p.start_temp, p.max_temp
+            ),
+            _ => {
+                if lang == Lang::Tr {
+                    "macOS dinamik eğrisi".into()
+                } else {
+                    "macOS dynamic curve".into()
+                }
+            }
+        };
+        let live_note = match (p.mode.as_str(), live_cpu) {
+            ("sensor", Some(t)) if t >= p.max_temp => {
+                if lang == Lang::Tr {
+                    " · Üst eşik aşıldı"
+                } else {
+                    " · Above ceiling"
+                }
+            }
+            ("sensor", Some(t)) if t >= p.start_temp => {
+                if lang == Lang::Tr {
+                    " · Isınma aralığında"
+                } else {
+                    " · In ramp zone"
+                }
+            }
+            ("sensor", Some(_)) => {
+                if lang == Lang::Tr {
+                    " · Serin aralıkta"
+                } else {
+                    " · Cool range"
+                }
+            }
+            _ => "",
+        };
+        let action_html = if is_active {
+            format!(
+                "<span class=\"badge b-ok\">{}</span>",
+                if lang == Lang::Tr { "Aktif" } else { "Active" }
+            )
+        } else {
+            format!(
+                "<button type=\"button\" class=\"btn btn-sm\" data-action=\"select-thermal-profile\" data-arg=\"{}\">{}</button>",
+                esc_html(&p.id),
+                esc_html(tr(lang, "btn_select"))
+            )
+        };
+        let del_html = if !p.builtin {
+            format!(
+                "<button type=\"button\" class=\"btn btn-sm danger\" data-action=\"delete-thermal-profile\" data-arg=\"{}\">{}</button>",
+                esc_html(&p.id),
+                if lang == Lang::Tr { "Sil" } else { "Delete" }
+            )
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            out,
+            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted tabular\">{}{}</div></div><div class=\"row-actions\">{action_html}{del_html}</div></div>",
+            esc_html(&label),
+            esc_html(&spec),
+            esc_html(live_note),
+        );
+    }
+    let _ = write!(
+        out,
+        "<div class=\"callout mt-8\"><strong>{}</strong><div class=\"form-inline mt-8\"><input type=\"text\" id=\"newThermalProfileName\" class=\"input\" placeholder=\"{}\" /><select id=\"newThermalMode\" class=\"input input-med\" aria-label=\"Profile Mode\"><option value=\"sensor\">{}</option><option value=\"fixed\">{}</option></select><input type=\"number\" id=\"newThermalRpm\" class=\"input input-sm tabular\" value=\"2200\" min=\"1000\" max=\"4900\" step=\"100\" aria-label=\"Target RPM\" title=\"RPM\" /><input type=\"number\" id=\"newThermalStartTemp\" class=\"input input-sm tabular\" value=\"55\" min=\"35\" max=\"90\" aria-label=\"Start °C\" title=\"Başlangıç °C\" /><input type=\"number\" id=\"newThermalMaxTemp\" class=\"input input-sm tabular\" value=\"82\" min=\"45\" max=\"100\" aria-label=\"Max °C\" title=\"Üst °C\" /><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"create-thermal-profile\">{}</button></div></div></article>",
+        if lang == Lang::Tr { "Yeni Özel Profil Kaydet" } else { "Save New Custom Profile" },
+        if lang == Lang::Tr { "Profil adı (örn. Gece AI)" } else { "Profile name (e.g. Night AI)" },
+        if lang == Lang::Tr { "Sıcaklık Eğrisi (°C)" } else { "Temperature Curve (°C)" },
+        if lang == Lang::Tr { "Sabit RPM Hedefi" } else { "Fixed RPM Target" },
+        if lang == Lang::Tr { "Profili Kaydet" } else { "Save Profile" },
     );
 
     // 2. Categorized Live Temperature Sensors Accordion (downward-opening <details>)

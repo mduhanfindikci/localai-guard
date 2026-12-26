@@ -81,6 +81,7 @@ fn main() {
             preview_ollama_transaction,
             apply_ollama_transaction,
             list_transaction_journal,
+            prune_transaction_history,
             undo_last_transaction,
             restore_transaction_point,
             restore_all_transactions,
@@ -1003,6 +1004,7 @@ mod tests {
             "preview_ollama_transaction",
             "apply_ollama_transaction",
             "list_transaction_journal",
+            "prune_transaction_history",
             "undo_last_transaction",
             "restore_transaction_point",
             "restore_all_transactions",
@@ -1156,9 +1158,37 @@ mod tests {
         );
         assert!(
             script.contains("\"$STAGE_DIR/LICENSE\"")
-                && script.contains("\"$STAGE_DIR/THIRD_PARTY_LICENSES.md\""),
-            "LICENSE and THIRD_PARTY_LICENSES.md must also be copied into DMG staging directory"
+                && script.contains("\"$STAGE_DIR/THIRD_PARTY_LICENSES.md\"")
+                && script.contains("\"$STAGE_DIR/PRIVACY.md\"")
+                && script.contains("\"$STAGE_DIR/TERMS.md\""),
+            "All 4 legal/license documents must be copied into DMG staging directory"
         );
+        assert!(
+            script.contains("Contents/Resources/PRIVACY.md")
+                && script.contains("Contents/Resources/TERMS.md"),
+            "PRIVACY.md and TERMS.md must be copied into EXIS.app BEFORE code signing"
+        );
+    }
+
+    #[test]
+    fn tauri_conf_csp_and_frontend_have_zero_unsafe_or_inline_code() {
+        let tauri_conf =
+            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))
+                .expect("read tauri.conf.json");
+        assert!(
+            !tauri_conf.contains("unsafe-inline") && !tauri_conf.contains("unsafe-eval"),
+            "tauri.conf.json CSP must never contain unsafe-inline or unsafe-eval"
+        );
+        for rel in ["../frontend/index.html", "../frontend/app.js"] {
+            let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
+                .expect("read frontend file");
+            assert!(
+                !text.contains("onclick=")
+                    && !text.contains("onchange=")
+                    && !text.contains("style=\""),
+                "strict CSP violation (inline handler or style attribute) in {rel}"
+            );
+        }
     }
 
     #[test]

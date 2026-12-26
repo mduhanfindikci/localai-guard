@@ -105,6 +105,11 @@ impl TransactionEngine {
             .map_err(|e| format!("Yedek dizini oluşturulamadı: {e}"))?;
         if let Some(parent) = self.journal_path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("Günlük dizini oluşturulamadı: {e}"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            }
         }
         #[cfg(unix)]
         {
@@ -250,49 +255,110 @@ impl TransactionEngine {
         }
     }
 
-    /// Reverts the most recent `Applied` transaction.
-    pub fn undo_last(&self) -> Result<JournalEntry, String> {
+    /// Returns ONLY currently active (un-reverted) `Applied` transactions in chronological order.
+    /// Once `undo_last`, `restore_to`, or `restore_all_to_original` reverts an entry, it is no longer active.
+    pub fn active_applied_entries(&self) -> Result<Vec<JournalEntry>, String> {
         let entries = self.list_entries()?;
-        let last = entries
-            .iter()
-            .rev()
-            .find(|e| e.status == TransactionStatus::Applied)
-            .ok_or_else(|| "Geri alınacak uygulanmış işlem bulunamadı.".to_string())?;
-        self.restore_entry(last, "Son değişiklik geri alındı")
+        let mut active: Vec<JournalEntry> = Vec::new();
+        for entry in entries {
+            match entry.status {
+                TransactionStatus::Applied => {
+                    active.push(entry);
+                }
+                TransactionStatus::RestoredByUser => {
+                    let note = entry.note.as_deref().unwrap_or("");
+                    if note.starts_with("restored_all=") {
+                        active.retain(|a| a.target_path != entry.target_path);
+                    } else if let Some(tx_id) = note.strip_prefix("restored_from=") {
+                        if let Some(pos) = active
+                            .iter()
+                            .position(|a| a.tx_id == tx_id && a.target_path == entry.target_path)
+                        {
+                            // Remove `tx_id` and any subsequent mutations on the same target file.
+                            let mut idx = 0usize;
+                            active.retain(|a| {
+                                let keep = idx < pos || a.target_path != entry.target_path;
+                                idx += 1;
+                                keep
+                            });
+                        }
+                    }
+                }
+                TransactionStatus::RolledBackHealthFail => {}
+            }
+        }
+        Ok(active)
     }
 
-    /// Reverts a specific transaction ID back to its pre-transaction SHA-256 verified snapshot.
+    /// Rewrites `journal.jsonl` atomically keeping only active un-reverted entries (if any),
+    /// removing already-reverted historical lines cleanly.
+    pub fn prune_reverted_history(&self) -> Result<usize, String> {
+        let all = self.list_entries()?;
+        let active = self.active_applied_entries()?;
+        let removed = all.len().saturating_sub(active.len());
+        if removed == 0 {
+            return Ok(0);
+        }
+        self.ensure_private_dirs()?;
+        let mut buf = String::new();
+        for item in &active {
+            let line = serde_json::to_string(item)
+                .map_err(|e| format!("Günlük kaydı serileştirilemedi: {e}"))?;
+            buf.push_str(&line);
+            buf.push('\n');
+        }
+        atomic_write_file(&self.journal_path, buf.as_bytes(), 0o600)?;
+        Ok(removed)
+    }
+
+    /// Reverts the most recent active (un-reverted) `Applied` transaction.
+    pub fn undo_last(&self) -> Result<JournalEntry, String> {
+        let active = self.active_applied_entries()?;
+        let last = active.last().ok_or_else(|| {
+            "Tüm ayarlar zaten ilk halinde; geri alınacak değişiklik yok.".to_string()
+        })?;
+        self.restore_entry(last, "Son değişiklik geri alındı", false)
+    }
+
+    /// Reverts a specific active transaction ID back to its pre-transaction SHA-256 verified snapshot.
     pub fn restore_to(&self, tx_id: &str) -> Result<JournalEntry, String> {
-        let entries = self.list_entries()?;
-        let target = entries
+        let active = self.active_applied_entries()?;
+        let target = active
             .iter()
             .find(|e| e.tx_id == tx_id)
-            .ok_or_else(|| format!("İşlem kaydı bulunamadı: {tx_id}"))?;
-        self.restore_entry(target, &format!("Belirli noktaya dönüldü: {tx_id}"))
+            .ok_or_else(|| format!("Aktif işlem kaydı bulunamadı: {tx_id}"))?;
+        self.restore_entry(target, &format!("Önceki duruma dönüldü ({tx_id})"), false)
     }
 
-    /// Reverts every file ever touched by EXIS back to its earliest pre-EXIS snapshot!
+    /// Reverts every active EXIS-modified file back to its earliest pre-EXIS snapshot!
     pub fn restore_all_to_original(&self) -> Result<Vec<JournalEntry>, String> {
-        let entries = self.list_entries()?;
+        let active = self.active_applied_entries()?;
+        if active.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut earliest_by_target: BTreeMap<String, JournalEntry> = BTreeMap::new();
-        for entry in entries {
-            if entry.status == TransactionStatus::Applied {
-                earliest_by_target
-                    .entry(entry.target_path.clone())
-                    .or_insert(entry);
-            }
+        for entry in active {
+            earliest_by_target
+                .entry(entry.target_path.clone())
+                .or_insert(entry);
         }
         let mut restored = Vec::new();
         for entry in earliest_by_target.values() {
             restored.push(self.restore_entry(
                 entry,
                 "EXIS'in dokunduğu tüm ayarlar orijinal haline döndürüldü",
+                true,
             )?);
         }
         Ok(restored)
     }
 
-    fn restore_entry(&self, entry: &JournalEntry, reason: &str) -> Result<JournalEntry, String> {
+    fn restore_entry(
+        &self,
+        entry: &JournalEntry,
+        reason: &str,
+        is_restore_all: bool,
+    ) -> Result<JournalEntry, String> {
         let target = PathBuf::from(&entry.target_path);
         reject_symlink(&target)?;
 
@@ -323,6 +389,11 @@ impl TransactionEngine {
         };
 
         let ts = now_epoch_secs();
+        let note_tag = if is_restore_all {
+            format!("restored_all={}", entry.tx_id)
+        } else {
+            format!("restored_from={}", entry.tx_id)
+        };
         let record = JournalEntry {
             tx_id: format!("restore-{ts}-{}", entry.tx_id),
             timestamp_epoch: ts,
@@ -334,7 +405,7 @@ impl TransactionEngine {
             backup_file: entry.backup_file.clone(),
             diff: Vec::new(),
             status: TransactionStatus::RestoredByUser,
-            note: Some(format!("restored_from={}", entry.tx_id)),
+            note: Some(note_tag),
         };
         self.append_entry(&record)?;
         Ok(record)
@@ -470,17 +541,28 @@ mod tests {
             .expect("apply v3");
         assert_eq!(fs::read(&target).expect("read v3"), b"PLIST_V3_Q4");
 
-        // Undo last reverts v3 -> v1
+        // Undo last reverts v3 -> v1 and pops v3 from active stack!
+        assert_eq!(engine.active_applied_entries().expect("active").len(), 2);
         engine.undo_last().expect("undo last");
         assert_eq!(fs::read(&target).expect("after undo"), b"PLIST_V1_Q8");
+        assert_eq!(engine.active_applied_entries().expect("active").len(), 1);
 
-        // Restore all reverts all the way to ORIGINAL_PLIST_V0
+        // Restore all reverts all the way to ORIGINAL_PLIST_V0 and empties active stack!
         let restored = engine.restore_all_to_original().expect("restore all");
         assert_eq!(restored.len(), 1);
         assert_eq!(
             fs::read(&target).expect("after restore all"),
             b"ORIGINAL_PLIST_V0"
         );
+        assert!(engine.active_applied_entries().expect("active").is_empty());
+
+        // Calling undo again when already at original state returns clean error
+        assert!(engine.undo_last().is_err());
+
+        // Pruning reverted archive leaves journal clean and empty
+        let pruned = engine.prune_reverted_history().expect("prune");
+        assert!(pruned >= 4);
+        assert!(engine.list_entries().expect("entries").is_empty());
 
         // 4. Symlink target is rejected fail-closed
         #[cfg(unix)]

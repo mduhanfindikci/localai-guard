@@ -341,8 +341,79 @@
       if (!pendingProfileTuning) return;
       flashStatus('Profil uygulanıyor ve Ollama yenileniyor...');
       await invoke('apply_ollama_transaction', { tuning: pendingProfileTuning, restartOllama: true, confirmed: true })
-        .then(() => { pendingDiff = null; flashStatus('Profil uygulandı. Şimdi tekrar hız testi çalıştırıp farkı görebilirsin.'); })
+        .then(() => { pendingDiff = null; pendingProfileTuning = null; selectedProfileIdx = null; flashStatus('Ayarlar SHA-256 yedekli olarak uygulandı.'); })
         .catch((e) => flashStatus(String(e)));
+      await renderView(true);
+    } else if (action === 'cancel-pending-diff') {
+      pendingDiff = null;
+      pendingProfileTuning = null;
+      selectedProfileIdx = null;
+      await renderView(false);
+    } else if (action === 'preview-manual-tuning' || action === 'apply-manual-tuning') {
+      const manualTuning = {
+        flash_attention: Boolean($('manualFlashAttn')?.checked),
+        kv_cache_type: String($('manualKvCache')?.value || 'f16'),
+        keep_alive: String($('manualKeepAlive')?.value || '5m'),
+        max_loaded_models: String($('manualMaxModels')?.value || '1'),
+        num_parallel: String($('manualNumParallel')?.value || '1'),
+        has_plist_backup: false
+      };
+      selectedProfileIdx = null;
+      if (action === 'preview-manual-tuning') {
+        pendingProfileTuning = manualTuning;
+        pendingDiff = await invoke('preview_ollama_transaction', { tuning: manualTuning });
+        await renderView(false);
+      } else {
+        flashStatus('Manuel Ollama ayarları kaydediliyor...');
+        await invoke('apply_ollama_transaction', { tuning: manualTuning, restartOllama: true, confirmed: true })
+          .then(() => { pendingDiff = null; pendingProfileTuning = null; flashStatus('Manuel ayarlar uygulandı ve geri alma noktası kaydedildi.'); })
+          .catch((e) => flashStatus(String(e)));
+        await renderView(true);
+      }
+    } else if (action === 'ctrl-ollama') {
+      flashStatus(`Ollama servisi (${arg})...`);
+      await invoke('control_ollama', { action: arg }).catch((e) => flashStatus(String(e)));
+      await renderView(true);
+    } else if (action === 'prune-tx-history') {
+      const n = await invoke('prune_transaction_history').catch((e) => { flashStatus(String(e)); return 0; });
+      if (n > 0) flashStatus(`${n} eski arşiv kaydı temizlendi.`);
+      await renderView(true);
+    } else if (action === 'select-thermal-profile') {
+      if (!cfg) return;
+      cfg.active_preset_id = arg;
+      await invoke('save_config', { newCfg: cfg });
+      flashStatus('Termal profil seçildi ve kaydedildi.');
+      await renderView(true);
+    } else if (action === 'delete-thermal-profile') {
+      if (!cfg) return;
+      cfg.presets = (cfg.presets || []).filter((p) => p.builtin || p.id !== arg);
+      if (cfg.active_preset_id === arg) cfg.active_preset_id = 'auto';
+      await invoke('save_config', { newCfg: cfg });
+      flashStatus('Özel profil silindi.');
+      await renderView(true);
+    } else if (action === 'create-thermal-profile') {
+      if (!cfg) return;
+      const name = String($('newThermalProfileName')?.value || '').trim();
+      if (!name) { flashStatus('Lütfen profil için bir ad yazın.'); return; }
+      const mode = String($('newThermalMode')?.value || 'sensor');
+      const fixedRpm = Math.min(4900, Math.max(800, Number($('newThermalRpm')?.value || 2200)));
+      const startTemp = Math.min(90, Math.max(35, Number($('newThermalStartTemp')?.value || 55)));
+      const maxTemp = Math.min(100, Math.max(startTemp + 5, Number($('newThermalMaxTemp')?.value || 82)));
+      const id = 'custom_' + Date.now();
+      cfg.presets = cfg.presets || [];
+      cfg.presets.push({
+        id,
+        name,
+        mode: mode === 'fixed' ? 'fixed' : 'sensor',
+        fixed_rpm: fixedRpm,
+        sensor_name: 'CPU Core Average',
+        start_temp: startTemp,
+        max_temp: maxTemp,
+        builtin: false
+      });
+      cfg.active_preset_id = id;
+      await invoke('save_config', { newCfg: cfg });
+      flashStatus(`"${name}" profili kaydedildi.`);
       await renderView(true);
     } else if (action === 'run-benchmark') {
       const selectEl = $('benchModelSelect');

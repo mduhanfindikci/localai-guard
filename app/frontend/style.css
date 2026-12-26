@@ -390,6 +390,7 @@ html, body {
   font-size: 12px;
 }
 .input-sm { flex: 0 0 68px; }
+.input-med { flex: 0 0 210px; max-width: 220px; }
 
 .card-flex {
   display: flex;
