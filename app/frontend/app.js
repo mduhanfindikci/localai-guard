@@ -175,7 +175,17 @@ const { invoke } = window.__TAURI__.core;
         repInstalledCnt: '{n} Ollama modeli', repSensorCnt: 'Sensör', repProfile: 'Profil', repPressure: 'Baskı',
         repAdviceOk: 'Sistem yerel AI çalıştırmak için uygun.',
         repAdviceRam: 'Yüksek bellek baskısı! Belleği Temizle ile arka plan uygulamalarını kapat.',
-        repAdviceTemp: 'Çip sıcaklığı yüksek! AI Soğutma profilini aç.'
+        repAdviceTemp: 'Çip sıcaklığı yüksek! AI Soğutma profilini aç.',
+        unifiedModelsTitle: 'Birleşik Model Envanteri (Ollama, LM Studio, MLX / HF, GGUF)',
+        modelDeleteTitle: 'Model Silme Onayı',
+        modelDeleteSecondConfirm: 'Kalıcı ve artıksız silmeyi ikinci kez onaylıyorum (paylaşılan dosyalar korunur)',
+        btnConfirmModelDelete: 'Onayla ve Sil',
+        btnInspectPath: 'Yol', btnRevealFinder: 'Finder\'da Göster', btnCopyPath: 'Yolu Kopyala',
+        btnSafeDelete: 'Çöp Kutusu / Sil', btnCleanDelete: 'Artıksız Sil',
+        modelStateLoaded: 'Yüklü', modelStateDisk: 'Diskte',
+        modelSharedProtected: 'Korunan ortak dosya ({n}):', modelNetReclaim: 'Net boşalacak alan',
+        modelNoUnified: 'Ollama, LM Studio, Hugging Face/MLX veya yerel GGUF klasörlerinde doğrulanmış model bulunamadı.',
+        modelPathEmpty: 'Bir modelde "Yol" düğmesine basarak gerçek disk konumunu ve sembolik bağ hedeflerini inceleyin.'
       },
       en: {
         tCockpit: 'Cockpit', tFan: 'Fan Control', tModels: 'Models', tTuning: 'AI Tuning', tDebug: 'Debug & Report', tPrefs: 'Preferences',
@@ -292,7 +302,17 @@ const { invoke } = window.__TAURI__.core;
         repInstalledCnt: '{n} Ollama model(s)', repSensorCnt: 'Sensors', repProfile: 'Profile', repPressure: 'Pressure',
         repAdviceOk: 'System is ready for local AI workloads.',
         repAdviceRam: 'High memory pressure! Use Clean Memory to close background apps.',
-        repAdviceTemp: 'High chip temperature! Enable an active cooling profile.'
+        repAdviceTemp: 'High chip temperature! Enable an active cooling profile.',
+        unifiedModelsTitle: 'Unified Model Inventory (Ollama, LM Studio, MLX / HF, GGUF)',
+        modelDeleteTitle: 'Confirm Model Deletion',
+        modelDeleteSecondConfirm: 'I confirm permanent leftover-free deletion a second time (shared blobs stay protected)',
+        btnConfirmModelDelete: 'Confirm & Delete',
+        btnInspectPath: 'Path', btnRevealFinder: 'Reveal in Finder', btnCopyPath: 'Copy Path',
+        btnSafeDelete: 'Trash / Delete', btnCleanDelete: 'Clean Delete',
+        modelStateLoaded: 'Loaded', modelStateDisk: 'On Disk',
+        modelSharedProtected: 'Protected shared file(s) ({n}):', modelNetReclaim: 'Net space reclaimed',
+        modelNoUnified: 'No verified models found across Ollama, LM Studio, Hugging Face/MLX, or local GGUF directories.',
+        modelPathEmpty: 'Select "Path" on any model to inspect real disk paths and symlink targets.'
       }
     };
 
@@ -799,7 +819,136 @@ const { invoke } = window.__TAURI__.core;
       }
     }
 
+    let unifiedInventory = null;
+    let pendingModelDelete = null;
+
+    async function refreshUnifiedModels() {
+      const box = $('unifiedModelsList');
+      try {
+        unifiedInventory = await invoke('get_unified_models');
+        renderUnifiedModels();
+      } catch (e) {
+        if (box) box.textContent = String(e);
+      }
+    }
+
+    function renderUnifiedModels() {
+      const badge = $('unifiedDiskBadge');
+      const list = $('unifiedModelsList');
+      const inspector = $('modelPathInspector');
+      if (!unifiedInventory || !list) return;
+      if (badge) {
+        setText('unifiedDiskBadge', `${unifiedInventory.models.length} · ${fmtBytes(unifiedInventory.unique_disk_bytes)}`);
+      }
+      if (!unifiedInventory.models.length) {
+        setHtml('unifiedModelsList', `<div class="muted">${t('modelNoUnified')}</div>`);
+        if (inspector) setHtml('modelPathInspector', `<div class="muted">${t('modelPathEmpty')}</div>`);
+        return;
+      }
+      setHtml(
+        'unifiedModelsList',
+        unifiedInventory.models.map((m, idx) => {
+          const stBadge = m.state === 'loaded'
+            ? `<span class="badge b-cool">${t('modelStateLoaded')}</span>`
+            : `<span class="badge b-norm">${t('modelStateDisk')}</span>`;
+          const quant = m.quantization ? ` · ${esc(m.quantization)}` : '';
+          const sharedNote = m.shared_size_bytes > 0 ? ` · ${fmtBytes(m.net_reclaimable_bytes)} net` : '';
+          return `<div class="row">
+            <div>
+              <strong>${esc(m.name)}</strong>
+              <div class="muted">${esc(m.provider_label || m.provider)} · ${fmtBytes(m.total_size_bytes)}${sharedNote}${quant}</div>
+            </div>
+            <div class="row-actions">
+              ${stBadge}
+              <button class="btn btn-sm" data-action="inspect-model" data-arg="${idx}">${t('btnInspectPath')}</button>
+              ${m.can_delete ? `<button class="btn btn-sm" data-action="plan-safe-del" data-arg="${idx}">${t('btnSafeDelete')}</button>` : ''}
+              ${m.can_delete ? `<button class="btn btn-sm danger" data-action="plan-clean-del" data-arg="${idx}">${t('btnCleanDelete')}</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')
+      );
+      if (inspector && !inspector.innerHTML.trim()) {
+        setHtml('modelPathInspector', `<div class="muted">${t('modelPathEmpty')}</div>`);
+      }
+    }
+
+    function inspectUnifiedModel(idx) {
+      const m = unifiedInventory?.models?.[Number(idx)];
+      const inspector = $('modelPathInspector');
+      if (!m || !inspector) return;
+      const ppath = m.primary_path || '';
+      const linkRow = m.symlink_target
+        ? `<div><code class="path">${esc(ppath)} → ${esc(m.symlink_target)}</code></div>`
+        : (ppath ? `<div><code class="path">${esc(ppath)}</code></div>` : '');
+      const filesHtml = (m.files || []).slice(0, 6).map(f => {
+        const line = f.is_symlink && f.symlink_target ? `${f.path} → ${f.symlink_target}` : f.path;
+        return `<div class="muted"><code class="path">${esc(line)}</code> (${fmtBytes(f.size_bytes)})</div>`;
+      }).join('');
+      inspector.innerHTML = `
+        <div class="row">
+          <strong>${esc(m.name)}</strong>
+          <div class="row-actions">
+            ${ppath ? `<button class="btn btn-sm" data-action="reveal-path" data-arg="${esc(ppath)}">${t('btnRevealFinder')}</button>` : ''}
+            ${ppath ? `<button class="btn btn-sm" data-action="copy-path" data-arg="${esc(ppath)}">${t('btnCopyPath')}</button>` : ''}
+          </div>
+        </div>
+        ${linkRow}
+        ${filesHtml}`;
+    }
+
+    async function openModelDeleteModal(idx, mode) {
+      const m = unifiedInventory?.models?.[Number(idx)];
+      if (!m) return;
+      try {
+        const plan = await invoke('plan_model_delete', {
+          provider: m.provider,
+          modelId: m.id,
+          mode
+        });
+        pendingModelDelete = { provider: m.provider, modelId: m.id, mode, plan };
+        setText('modelDeleteDesc', `${m.name} (${m.provider_label || m.provider}) · ${t('modelNetReclaim')}: ${fmtBytes(plan.net_reclaimable_bytes)}`);
+        const delList = (plan.files_to_remove || []).slice(0, 8).map(f => `<div><code class="path">${esc(f.path)}</code> (${fmtBytes(f.size_bytes)})</div>`).join('');
+        const sharedList = (plan.shared_files_preserved || []).length
+          ? `<div class="u-s10"><strong>${t('modelSharedProtected', { n: plan.shared_files_preserved.length })}</strong>` +
+            plan.shared_files_preserved.slice(0, 6).map(s => `<div class="muted"><code class="path">${esc(s.path)}</code> (${esc((s.referenced_by || []).join(', '))})</div>`).join('') +
+            `</div>`
+          : '';
+        const box = $('modelDeletePlanBox');
+        if (box) box.innerHTML = delList + sharedList;
+        const secWrap = $('modelDeleteSecondWrap');
+        const secChk = $('modelDeleteSecondChk');
+        if (secChk) secChk.checked = false;
+        if (secWrap) secWrap.style.display = mode === 'clean_complete' ? 'flex' : 'none';
+        $('modelDeleteModal')?.classList.add('open');
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function confirmModelDelete() {
+      if (!pendingModelDelete) return;
+      const { provider, modelId, mode } = pendingModelDelete;
+      const secondConfirm = Boolean($('modelDeleteSecondChk')?.checked);
+      if (mode === 'clean_complete' && !secondConfirm) return;
+      closeModals();
+      try {
+        await invoke('apply_model_delete', {
+          provider,
+          modelId,
+          mode,
+          confirmed: true,
+          secondConfirm
+        });
+        pendingModelDelete = null;
+        await refreshUnifiedModels();
+        await refreshAll(true);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
     function renderModelsTab(s) {
+      if (!unifiedInventory) refreshUnifiedModels();
       const loadedBytes = s.ollama_loaded.reduce((a, b) => a + b.size, 0);
       const mem = metricValue(s.memory_metric);
       const availBytes = mem ? mem.available_bytes : s.avail_mem;
@@ -1189,6 +1338,16 @@ document.addEventListener('click', (e) => {
     closeOneApp(arg);
   } else if (action === 'copy-ollama') {
     copyCmd('ollama run ' + arg);
+  } else if (action === 'inspect-model') {
+    inspectUnifiedModel(arg);
+  } else if (action === 'reveal-path') {
+    invoke('reveal_model_in_finder', { path: arg }).catch(console.error);
+  } else if (action === 'copy-path') {
+    copyCmd(arg);
+  } else if (action === 'plan-safe-del') {
+    openModelDeleteModal(arg, 'safe');
+  } else if (action === 'plan-clean-del') {
+    openModelDeleteModal(arg, 'clean_complete');
   }
 });
 
@@ -1239,6 +1398,9 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-67"]'); if (el) el.addEventListener('click', function(event) { restoreOllamaBackup(); }); }
     { const el = document.querySelector('[data-ev="ev-68"]'); if (el) el.addEventListener('click', function(event) { restoreLegacyFanAuto(); }); }
     { const el = document.querySelector('[data-ev="ev-70"]'); if (el) el.addEventListener('click', function(event) { restoreLegacyFanAuto(); }); }
+    { const el = document.querySelector('[data-ev="ev-71"]'); if (el) el.addEventListener('click', function(event) { refreshUnifiedModels(); }); }
+    { const el = document.querySelector('[data-ev="ev-72"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
+    { const el = document.querySelector('[data-ev="ev-73"]'); if (el) el.addEventListener('click', function(event) { confirmModelDelete(); }); }
   }
 
   if (document.readyState === 'loading') {

@@ -68,6 +68,12 @@ fn main() {
             get_ollama_tuning,
             set_ollama_tuning,
             restore_ollama_plist_backup,
+            get_unified_models,
+            inspect_model_metadata,
+            plan_model_delete,
+            apply_model_delete,
+            unload_provider_model,
+            reveal_model_in_finder,
             copy_text,
             open_activity_monitor,
             hide_window,
@@ -803,33 +809,46 @@ mod tests {
         assert_eq!(st.phase, ThermalPhase::Ramping);
     }
 
+    fn collect_workspace_rust_files(workspace_root: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let mut stack = vec![
+            workspace_root.join("app/src-tauri/src"),
+            workspace_root.join("crates"),
+        ];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    if p.file_name().and_then(|n| n.to_str()) != Some("target") {
+                        stack.push(p);
+                    }
+                } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    out.push(p);
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
     #[test]
     fn production_commands_use_absolute_paths_only() {
         let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let files = [
-            "app/src-tauri/src/ai.rs",
-            "app/src-tauri/src/commands.rs",
-            "app/src-tauri/src/config.rs",
-            "app/src-tauri/src/gpu.rs",
-            "app/src-tauri/src/mac_hw.rs",
-            "app/src-tauri/src/main.rs",
-            "app/src-tauri/src/models.rs",
-            "app/src-tauri/src/system.rs",
-            "app/src-tauri/src/thermal.rs",
-            "app/src-tauri/src/bin/fan_helper.rs",
-            "crates/exis-core/src/lib.rs",
-            "crates/exis-core/src/metric.rs",
-            "crates/exis-core/src/memory.rs",
-            "crates/exis-core/src/thermal.rs",
-            "crates/exis-macos/src/lib.rs",
-            "crates/exis-macos/src/vm_stats.rs",
-            "crates/exis-macos/src/metal.rs",
-            "crates/exis-macos/src/thermal.rs",
-            "crates/exis-macos/src/legacy_helper.rs",
-            "crates/exis-macos/src/paths.rs",
-        ];
-        for rel in files {
-            let content = fs::read_to_string(workspace_root.join(rel))
+        let files = collect_workspace_rust_files(&workspace_root);
+        assert!(
+            files.len() >= 25,
+            "expected workspace Rust files to be scanned"
+        );
+        for path in files {
+            let rel = path
+                .strip_prefix(&workspace_root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            let content = fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
             let prod = content
                 .split("#[cfg(test)]\nmod tests")
@@ -857,30 +876,18 @@ mod tests {
     #[test]
     fn production_code_has_no_unwrap_or_expect() {
         let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let files = [
-            "app/src-tauri/src/ai.rs",
-            "app/src-tauri/src/commands.rs",
-            "app/src-tauri/src/config.rs",
-            "app/src-tauri/src/gpu.rs",
-            "app/src-tauri/src/mac_hw.rs",
-            "app/src-tauri/src/main.rs",
-            "app/src-tauri/src/models.rs",
-            "app/src-tauri/src/system.rs",
-            "app/src-tauri/src/thermal.rs",
-            "app/src-tauri/src/bin/fan_helper.rs",
-            "crates/exis-core/src/lib.rs",
-            "crates/exis-core/src/metric.rs",
-            "crates/exis-core/src/memory.rs",
-            "crates/exis-core/src/thermal.rs",
-            "crates/exis-macos/src/lib.rs",
-            "crates/exis-macos/src/vm_stats.rs",
-            "crates/exis-macos/src/metal.rs",
-            "crates/exis-macos/src/thermal.rs",
-            "crates/exis-macos/src/legacy_helper.rs",
-            "crates/exis-macos/src/paths.rs",
-        ];
-        for rel in files {
-            let content = fs::read_to_string(workspace_root.join(rel))
+        let files = collect_workspace_rust_files(&workspace_root);
+        assert!(
+            files.len() >= 25,
+            "expected workspace Rust files to be scanned"
+        );
+        for path in files {
+            let rel = path
+                .strip_prefix(&workspace_root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            let content = fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
             let prod = content
                 .split("#[cfg(test)]\nmod tests")
@@ -972,6 +979,12 @@ mod tests {
             "get_ollama_tuning",
             "set_ollama_tuning",
             "restore_ollama_plist_backup",
+            "get_unified_models",
+            "inspect_model_metadata",
+            "plan_model_delete",
+            "apply_model_delete",
+            "unload_provider_model",
+            "reveal_model_in_finder",
             "copy_text",
             "quit_app",
         ] {

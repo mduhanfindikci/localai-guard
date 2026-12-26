@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/exis-core",
     "crates/exis-macos",
+    "crates/exis-providers",
     "app/src-tauri",
 ]
 

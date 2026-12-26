@@ -707,6 +707,121 @@ pub(crate) fn hide_window(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+pub(crate) async fn get_unified_models(
+    extra_dirs: Option<Vec<String>>,
+) -> Result<exis_providers::UnifiedModelInventory, String> {
+    let extra: Vec<PathBuf> = extra_dirs
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reg = exis_providers::ProviderRegistry::default_local(extra);
+        reg.collect_inventory()
+    })
+    .await
+    .map_err(|e| format!("Birleşik model envanteri okunamadı: {e}"))
+}
+
+#[tauri::command]
+pub(crate) async fn inspect_model_metadata(
+    provider: exis_providers::ProviderKind,
+    model_id: String,
+    extra_dirs: Option<Vec<String>>,
+) -> Result<Option<exis_providers::ModelArchMetadata>, String> {
+    let extra: Vec<PathBuf> = extra_dirs
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reg = exis_providers::ProviderRegistry::default_local(extra);
+        reg.inspect_metadata(provider, &model_id)
+    })
+    .await
+    .map_err(|e| format!("Model üst verisi okunamadı: {e}"))
+}
+
+#[tauri::command]
+pub(crate) async fn plan_model_delete(
+    provider: exis_providers::ProviderKind,
+    model_id: String,
+    mode: exis_core::ref_count::DeleteMode,
+    extra_dirs: Option<Vec<String>>,
+) -> Result<exis_core::ref_count::DeletePlan, String> {
+    let extra: Vec<PathBuf> = extra_dirs
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reg = exis_providers::ProviderRegistry::default_local(extra);
+        reg.plan_delete(provider, &model_id, mode)
+    })
+    .await
+    .map_err(|e| format!("Silme planı hesaplanamadı: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn apply_model_delete(
+    provider: exis_providers::ProviderKind,
+    model_id: String,
+    mode: exis_core::ref_count::DeleteMode,
+    confirmed: Option<bool>,
+    second_confirm: Option<bool>,
+    extra_dirs: Option<Vec<String>>,
+) -> Result<exis_providers::DeleteOutcome, String> {
+    let c1 = confirmed.unwrap_or(false);
+    let c2 = second_confirm.unwrap_or(false);
+    let extra: Vec<PathBuf> = extra_dirs
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reg = exis_providers::ProviderRegistry::default_local(extra);
+        let outcome = reg.apply_delete(provider, &model_id, mode, c1, c2)?;
+        invalidate_installed_models_cache();
+        Ok(outcome)
+    })
+    .await
+    .map_err(|e| format!("Model silme görevi başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn unload_provider_model(
+    provider: exis_providers::ProviderKind,
+    model_id: String,
+) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let reg = exis_providers::ProviderRegistry::default_local(Vec::new());
+        let ok = reg.unload(provider, &model_id)?;
+        invalidate_installed_models_cache();
+        Ok(ok)
+    })
+    .await
+    .map_err(|e| format!("Model bellekten çıkarılamadı: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn reveal_model_in_finder(
+    path: String,
+    extra_dirs: Option<Vec<String>>,
+) -> Result<(), String> {
+    let extra: Vec<PathBuf> = extra_dirs
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reg = exis_providers::ProviderRegistry::default_local(extra);
+        reg.reveal_validated_path(&path)
+    })
+    .await
+    .map_err(|e| format!("Finder açılamadı: {e}"))?
+}
+
+#[tauri::command]
 pub(crate) async fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }

@@ -226,7 +226,19 @@
 
     <!-- 3. MODELLER -->
     <div id="pane-models" class="pane" role="tabpanel" aria-labelledby="tModels">
-      <div class="split">
+      <div class="card u-s11">
+        <div class="card-title">
+          <span data-i18n="unifiedModelsTitle">Birleşik Model Envanteri (Ollama, LM Studio, MLX / HF, GGUF)</span>
+          <div class="row-actions">
+            <span class="badge b-norm" id="unifiedDiskBadge">--</span>
+            <button class="btn btn-sm" id="btnRefreshUnified" data-i18n="btnRefresh" data-ev="ev-71">Yenile</button>
+          </div>
+        </div>
+        <div id="unifiedModelsList" class="muted" data-i18n="scanning">Taranıyor...</div>
+        <div id="modelPathInspector" class="modal-box u-s10" aria-live="polite"></div>
+      </div>
+
+      <div class="split u-s11">
         <div class="col">
           <div class="card">
             <div class="card-title">
@@ -458,6 +470,23 @@
       <div class="modal-actions">
         <button class="btn" data-i18n="btnCancel" data-ev="ev-61">İptal</button>
         <button class="btn danger" id="btnConfirmRemoveHelper" data-i18n="btnConfirmRemoveHelper" data-ev="ev-62">Onayla ve Kaldır</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: SAFE / CLEAN MODEL DELETE CONFIRMATION -->
+  <div id="modelDeleteModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modelDeleteTitle">
+    <div class="modal">
+      <h3 id="modelDeleteTitle" data-i18n="modelDeleteTitle">Model Silme Onayı</h3>
+      <p id="modelDeleteDesc"></p>
+      <div class="modal-box u-s37" id="modelDeletePlanBox"></div>
+      <label class="u-s15" id="modelDeleteSecondWrap">
+        <input type="checkbox" id="modelDeleteSecondChk" />
+        <span data-i18n="modelDeleteSecondConfirm">Kalıcı ve artıksız silmeyi ikinci kez onaylıyorum (paylaşılan dosyalar korunur)</span>
+      </label>
+      <div class="modal-actions">
+        <button class="btn" data-i18n="btnCancel" data-ev="ev-72">İptal</button>
+        <button class="btn danger" id="btnConfirmModelDelete" data-i18n="btnConfirmModelDelete" data-ev="ev-73">Onayla ve Sil</button>
       </div>
     </div>
   </div>

@@ -704,6 +704,7 @@ version = "2.5.1"
 dependencies = [
  "exis-core",
  "exis-macos",
+ "exis-providers",
  "serde",
  "serde_json",
  "sysinfo",
@@ -728,6 +729,18 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "serde",
+]
+
+[[package]]
+name = "exis-providers"
+version = "2.5.1"
+dependencies = [
+ "exis-core",
+ "exis-macos",
+ "serde",
+ "serde_json",
+ "ureq",
+ "walkdir",
 ]
 
 [[package]]

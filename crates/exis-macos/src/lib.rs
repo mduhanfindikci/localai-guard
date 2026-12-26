@@ -4,6 +4,7 @@ pub mod legacy_helper;
 pub mod metal;
 pub mod paths;
 pub mod thermal;
+pub mod trash;
 pub mod vm_stats;
 
 pub use legacy_helper::{audit_legacy_fan_helper, audit_legacy_fan_helper_at, HELPER_INSTALL_PATH};
@@ -12,6 +13,7 @@ pub use paths::ExisPaths;
 pub use thermal::{
     read_cached_hw_or_live, read_fans, read_temp_sensors, refresh_and_cache_hw, HardwareSnapshot,
 };
+pub use trash::{move_to_trash, reveal_in_finder};
 pub use vm_stats::{
     read_memory_pressure_level, read_sysctl_string, read_sysctl_u32, read_system_memory,
 };
