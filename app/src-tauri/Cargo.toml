@@ -5,6 +5,7 @@ edition = "2021"
 license = "MIT"
 description = "Zero-root local AI, unified memory, storage cleanup & system cockpit for Apple Silicon Macs"
 repository = "https://github.com/mduhanfindikci/exis"
+publish = false
 default-run = "exis"
 
 [[bin]]
