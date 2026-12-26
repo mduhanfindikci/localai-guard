@@ -12,16 +12,16 @@
   <!-- MODAL 1: SELECTIVE MEMORY CLEAN (UNCHECKED DEFAULTS) -->
   <div id="cleanModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cleanModalTitle">
     <div class="modal">
-      <h3 id="cleanModalTitle">Belleği Temizle</h3>
-      <p class="muted" id="cleanModalDesc">Kapatılacak uygulamaları seçin. Varsayılan olarak hiçbir uygulama seçili değildir.</p>
+      <h3 id="cleanModalTitle">RAM Temizle</h3>
+      <p class="muted" id="cleanModalDesc">Kapatmak istediğin uygulamaları seç. Varsayılan olarak hiçbir uygulama seçili değildir.</p>
       <div class="modal-box" id="cleanModalList"></div>
       <label class="chk-row">
         <input type="checkbox" id="cleanUnloadModels" />
-        <span id="cleanUnloadLbl">Aktif yerel AI modellerini de bellekten indir</span>
+        <span id="cleanUnloadLbl">Bellekte çalışan yerel AI modellerini de kapat</span>
       </label>
       <div class="modal-actions">
         <button type="button" class="btn" data-action="close-modals">İptal</button>
-        <button type="button" class="btn primary" data-action="confirm-clean">Seçilenleri Kapat ve Temizle</button>
+        <button type="button" class="btn primary" data-action="confirm-clean">Seçilenleri Kapat</button>
       </div>
     </div>
   </div>
@@ -30,7 +30,7 @@
   <div id="removeHelperModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="removeHelperTitle">
     <div class="modal">
       <h3 id="removeHelperTitle">Eski Fan Yardımcısını Kaldır</h3>
-      <p class="muted" id="removeHelperDesc">Doğrulanmış sabit yoldaki eski setuid yardımcısı kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.</p>
+      <p class="muted" id="removeHelperDesc">Eski setuid yardımcı dosyası kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.</p>
       <div class="modal-box" id="removeHelperDetails"></div>
       <div class="modal-actions">
         <button type="button" class="btn" data-action="close-modals">İptal</button>
@@ -47,7 +47,7 @@
       <div class="modal-box" id="modelDeletePlanBox"></div>
       <label class="chk-row" id="modelDeleteSecondWrap">
         <input type="checkbox" id="modelDeleteSecondChk" />
-        <span id="modelDeleteSecondLbl">Kalıcı ve artıksız silmeyi ikinci kez onaylıyorum (paylaşılan blob'lar korunur)</span>
+        <span id="modelDeleteSecondLbl">Kalıcı silmeyi ikinci kez onaylıyorum (diğer modellerin kullandığı ortak dosyalar korunur)</span>
       </label>
       <div class="modal-actions">
         <button type="button" class="btn" data-action="close-modals">İptal</button>
@@ -60,15 +60,15 @@
   <div id="uninstallModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="uninstallTitle">
     <div class="modal">
       <h3 id="uninstallTitle">EXIS'i Tamamen Kaldır (Sıfır Artık)</h3>
-      <p class="muted" id="uninstallDesc">Kullanıcının AI modelleri ve Ollama/LM Studio kurulumları korunur; yalnızca EXIS dosyaları kaldırılır.</p>
+      <p class="muted" id="uninstallDesc">Kendi AI modellerin ve Ollama/LM Studio kurulumların korunur; yalnızca EXIS dosyaları kaldırılır.</p>
       <div class="modal-box" id="uninstallPlanBox"></div>
       <label class="chk-row">
         <input type="checkbox" id="uninstallRestoreTx" checked />
-        <span>EXIS'in dokunduğu Ollama/AI ayarlarını orijinal yedeklerden geri yükle</span>
+        <span>EXIS'in değiştirdiği Ollama ayarlarını ilk haline döndür</span>
       </label>
       <label class="chk-row">
         <input type="checkbox" id="uninstallRemoveApp" />
-        <span>/Applications/EXIS.app paketini de macOS Çöp Kutusu'na taşı</span>
+        <span>/Applications/EXIS.app uygulamasını da Çöp Kutusu'na taşı</span>
       </label>
       <div class="modal-actions">
         <button type="button" class="btn" data-action="close-modals">İptal</button>

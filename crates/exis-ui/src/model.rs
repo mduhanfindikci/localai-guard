@@ -122,6 +122,8 @@ pub struct UiSnapshotSummary {
     pub legacy_helper: LegacyHelperAudit,
     pub engines: Vec<UiEngineItem>,
     pub loaded_models: Vec<(String, u64)>,
+    #[serde(default)]
+    pub installed_ollama_models: Vec<String>,
     pub top_procs: Vec<UiProcItem>,
     pub cleanable_apps: Vec<UiProcItem>,
     pub ports: Vec<UiPortItem>,
@@ -259,6 +261,12 @@ pub struct UiRenderInput {
     pub selected_model_idx: Option<usize>,
     pub fit_diagnosis: Option<ModelFitDiagnosis>,
     pub profiles: Vec<OptimizationProfile>,
+    #[serde(default)]
+    pub selected_profile_idx: Option<usize>,
+    #[serde(default)]
+    pub selected_bench_model: Option<String>,
+    #[serde(default)]
+    pub bench_running: bool,
     pub bench_before: Option<BenchmarkResult>,
     pub bench_after: Option<BenchmarkResult>,
     pub ollama_tuning: Option<UiOllamaTuning>,

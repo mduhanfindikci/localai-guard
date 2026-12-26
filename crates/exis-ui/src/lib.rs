@@ -66,6 +66,7 @@ mod tests {
                 },
                 engines: Vec::new(),
                 loaded_models: Vec::new(),
+                installed_ollama_models: vec!["llama3.1:8b".into()],
                 top_procs: vec![UiProcItem {
                     name: "<script>alert(1)</script>".into(),
                     mem_bytes: 512 * 1024 * 1024,
@@ -87,6 +88,9 @@ mod tests {
             selected_model_idx: None,
             fit_diagnosis: None,
             profiles: exis_core::builtin_optimization_profiles(),
+            selected_profile_idx: Some(2),
+            selected_bench_model: Some("llama3.1:8b".into()),
+            bench_running: false,
             bench_before: None,
             bench_after: None,
             ollama_tuning: None,
@@ -136,7 +140,7 @@ mod tests {
             OnboardingScenario::LegacyHelperFound
         );
         let html = render_app(&inp);
-        assert!(html.contains("Eski setuid fan yardımcısı algılandı"));
+        assert!(html.contains("Eski fan yardımcısı algılandı"));
         assert!(html.contains("open-remove-helper-modal"));
     }
 
@@ -178,8 +182,7 @@ mod tests {
         }
         let html = render_app(&inp);
         assert!(html.contains("meter-fill w-50"));
-        assert!(html.contains("select-thermal-profile"));
-        assert!(html.contains("create-thermal-profile"));
+        assert!(html.contains("acc-group"));
         assert!(html.contains("set-thermal-guard-mode"));
         assert!(html.contains("CPU Core Average"));
         assert!(!html.contains("style=") && !html.contains("onclick="));

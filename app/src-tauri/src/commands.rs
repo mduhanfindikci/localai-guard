@@ -920,6 +920,58 @@ pub(crate) async fn preview_ollama_transaction(
     .map_err(|e| format!("Değişiklik önizlemesi hazırlanamadı: {e}"))
 }
 
+fn is_ollama_loopback_healthy() -> bool {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_millis(600)))
+        .build()
+        .into();
+    agent
+        .get("http://127.0.0.1:11434/api/version")
+        .call()
+        .is_ok()
+}
+
+fn sync_launchctl_from_restored_target(target_path: &str) {
+    let path = Path::new(target_path);
+    let keys = [
+        "OLLAMA_FLASH_ATTENTION",
+        "OLLAMA_KV_CACHE_TYPE",
+        "OLLAMA_KEEP_ALIVE",
+        "OLLAMA_MAX_LOADED_MODELS",
+        "OLLAMA_NUM_PARALLEL",
+    ];
+    if target_path.ends_with(".plist") && path.exists() {
+        for key in keys {
+            let val = read_plist_env(path, key);
+            if val.is_empty() {
+                let _ = Command::new("/bin/launchctl")
+                    .args(["unsetenv", key])
+                    .output();
+            } else {
+                let _ = Command::new("/bin/launchctl")
+                    .args(["setenv", key, &val])
+                    .output();
+            }
+        }
+    } else if target_path.ends_with("ollama-env.json") {
+        let map: std::collections::BTreeMap<String, String> = fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        for key in keys {
+            if let Some(val) = map.get(key) {
+                let _ = Command::new("/bin/launchctl")
+                    .args(["setenv", key, val])
+                    .output();
+            } else {
+                let _ = Command::new("/bin/launchctl")
+                    .args(["unsetenv", key])
+                    .output();
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn apply_ollama_transaction(
     tuning: OllamaTuning,
@@ -942,64 +994,80 @@ pub(crate) async fn apply_ollama_transaction(
             ("OLLAMA_NUM_PARALLEL", safe.num_parallel.as_str()),
         ];
 
-        let Some((_, plist)) = find_ollama_launch_agent() else {
-            return Err(
-                "Ollama LaunchAgent plist dosyası bulunamadı; atomik işlem iptal edildi.".into(),
-            );
-        };
+        let was_running = is_ollama_loopback_healthy();
+        let (target_file, new_bytes, file_mode, summary) =
+            if let Some((_, plist)) = find_ollama_launch_agent() {
+                let staged = engine
+                    .backups_dir()
+                    .join(format!("staged-{}.plist", std::process::id()));
+                fs::create_dir_all(engine.backups_dir())
+                    .map_err(|e| format!("Geçici dizin açılamadı: {e}"))?;
+                fs::copy(&plist, &staged).map_err(|e| format!("Plist kopyalanamadı: {e}"))?;
+                for (k, v) in pairs {
+                    write_plist_env(&staged, k, v);
+                }
+                let bytes =
+                    fs::read(&staged).map_err(|e| format!("Yeni plist okunamadı: {e}"))?;
+                let _ = fs::remove_file(&staged);
+                let _ = backup_ollama_plist_if_missing(&plist);
+                (
+                    plist,
+                    bytes,
+                    0o644u32,
+                    "Ollama LaunchAgent plist profili uygulandı",
+                )
+            } else {
+                // Desktop Ollama.app without LaunchAgent plist: track SHA-256 snapshotted env JSON
+                // via TransactionEngine and sync live macOS session env via launchctl setenv!
+                let paths = exis_macos::ExisPaths::current()
+                    .ok_or_else(|| "HOME dizini okunamadı.".to_string())?;
+                let env_file = paths.app_support_dir.join("ollama-env.json");
+                let bytes = serde_json::to_vec_pretty(&ollama_tuning_to_map(&safe))
+                    .map_err(|e| format!("Profil JSON serileştirilemedi: {e}"))?;
+                (
+                    env_file,
+                    bytes,
+                    0o600u32,
+                    "Ollama oturum profili (launchctl) uygulandı",
+                )
+            };
+
         let diff = exis_core::ConfigDiff::from_maps(
-            plist.to_string_lossy().to_string(),
-            "Ollama LaunchAgent plist güncellemesi",
+            target_file.to_string_lossy().to_string(),
+            summary,
             &ollama_tuning_to_map(&current),
             &ollama_tuning_to_map(&safe),
         );
 
-        // Prepare mutated plist bytes in a temp copy so TransactionEngine owns the backup + atomic rename + health rollback
-        let staged = engine
-            .backups_dir()
-            .join(format!("staged-{}.plist", std::process::id()));
-        fs::create_dir_all(engine.backups_dir())
-            .map_err(|e| format!("Geçici dizin açılamadı: {e}"))?;
-        fs::copy(&plist, &staged).map_err(|e| format!("Plist kopyalanamadı: {e}"))?;
-        for (k, v) in pairs {
-            write_plist_env(&staged, k, v);
-        }
-        let new_bytes = fs::read(&staged).map_err(|e| format!("Yeni plist okunamadı: {e}"))?;
-        let _ = fs::remove_file(&staged);
-
-        // Also keep legacy .exis-backup in sync for backward compatibility
-        let _ = backup_ollama_plist_if_missing(&plist);
-
-        let entry = engine.apply_atomic_with_health(&plist, &new_bytes, &diff, 0o644, || {
-            for (k, v) in pairs {
-                let _ = Command::new("/bin/launchctl")
-                    .args(["setenv", k, v])
-                    .output();
-            }
-            if restart_ollama {
-                control_ollama_impl("restart");
-                invalidate_installed_models_cache();
-                // Verify loopback Ollama health (up to 4s)
-                let agent: ureq::Agent = ureq::Agent::config_builder()
-                    .timeout_global(Some(Duration::from_millis(800)))
-                    .build()
-                    .into();
-                for _ in 0..5 {
-                    if agent
-                        .get("http://127.0.0.1:11434/api/version")
-                        .call()
-                        .is_ok()
-                    {
-                        return Ok(());
-                    }
-                    thread::sleep(Duration::from_millis(700));
+        let entry =
+            engine.apply_atomic_with_health(&target_file, &new_bytes, &diff, file_mode, || {
+                for (k, v) in pairs {
+                    let _ = Command::new("/bin/launchctl")
+                        .args(["setenv", k, v])
+                        .output();
                 }
-                return Err(
-                    "Ollama yeniden başlatıldıktan sonra sağlık kontrolüne yanıt vermedi.".into(),
-                );
-            }
-            Ok(())
-        })?;
+                if restart_ollama && was_running {
+                    control_ollama_impl("restart");
+                    invalidate_installed_models_cache();
+                    for _ in 0..8 {
+                        if is_ollama_loopback_healthy() {
+                            return Ok(());
+                        }
+                        thread::sleep(Duration::from_millis(750));
+                    }
+                    // Revert launchctl session vars before returning health-check error
+                    for (k, v) in ollama_tuning_to_map(&current) {
+                        let _ = Command::new("/bin/launchctl")
+                            .args(["setenv", &k, &v])
+                            .output();
+                    }
+                    return Err(
+                        "Ollama yeniden başlatıldıktan sonra yanıt vermedi; önceki ayarlara dönüldü."
+                            .into(),
+                    );
+                }
+                Ok(())
+            })?;
         Ok(entry)
     })
     .await
@@ -1024,7 +1092,8 @@ pub(crate) async fn undo_last_transaction(
     tauri::async_runtime::spawn_blocking(move || {
         let engine = default_tx_engine()?;
         let rec = engine.undo_last()?;
-        if restart {
+        sync_launchctl_from_restored_target(&rec.target_path);
+        if restart && is_ollama_loopback_healthy() {
             control_ollama_impl("restart");
             invalidate_installed_models_cache();
         }
@@ -1043,7 +1112,8 @@ pub(crate) async fn restore_transaction_point(
     tauri::async_runtime::spawn_blocking(move || {
         let engine = default_tx_engine()?;
         let rec = engine.restore_to(&tx_id)?;
-        if restart {
+        sync_launchctl_from_restored_target(&rec.target_path);
+        if restart && is_ollama_loopback_healthy() {
             control_ollama_impl("restart");
             invalidate_installed_models_cache();
         }
@@ -1061,7 +1131,10 @@ pub(crate) async fn restore_all_transactions(
     tauri::async_runtime::spawn_blocking(move || {
         let engine = default_tx_engine()?;
         let recs = engine.restore_all_to_original()?;
-        if restart && !recs.is_empty() {
+        for rec in &recs {
+            sync_launchctl_from_restored_target(&rec.target_path);
+        }
+        if restart && !recs.is_empty() && is_ollama_loopback_healthy() {
             control_ollama_impl("restart");
             invalidate_installed_models_cache();
         }
@@ -1080,6 +1153,12 @@ pub(crate) struct RenderUiRequest {
     pub(crate) selected_model_idx: Option<usize>,
     pub(crate) inventory: Option<exis_providers::UnifiedModelInventory>,
     pub(crate) fit_diagnosis: Option<exis_core::ModelFitDiagnosis>,
+    #[serde(default)]
+    pub(crate) selected_profile_idx: Option<usize>,
+    #[serde(default)]
+    pub(crate) selected_bench_model: Option<String>,
+    #[serde(default)]
+    pub(crate) bench_running: bool,
     pub(crate) bench_before: Option<exis_bench::BenchmarkResult>,
     pub(crate) bench_after: Option<exis_bench::BenchmarkResult>,
     pub(crate) pending_diff: Option<exis_core::ConfigDiff>,
@@ -1200,6 +1279,11 @@ pub(crate) async fn render_exis_ui(
                 .iter()
                 .map(|m| (m.name.clone(), m.size))
                 .collect(),
+            installed_ollama_models: snap
+                .installed_models
+                .iter()
+                .map(|m| m.name.clone())
+                .collect(),
             top_procs: snap
                 .top_procs
                 .iter()
@@ -1252,6 +1336,9 @@ pub(crate) async fn render_exis_ui(
             selected_model_idx: req.selected_model_idx,
             fit_diagnosis: req.fit_diagnosis,
             profiles: exis_core::builtin_optimization_profiles(),
+            selected_profile_idx: req.selected_profile_idx,
+            selected_bench_model: req.selected_bench_model,
+            bench_running: req.bench_running,
             bench_before: req.bench_before,
             bench_after: req.bench_after,
             ollama_tuning: Some(exis_ui::UiOllamaTuning {

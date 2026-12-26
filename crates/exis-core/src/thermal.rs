@@ -120,6 +120,10 @@ pub struct DiscoveredTempSamples {
     pub hid_pmu_avg: Option<f64>,
     pub hid_nand_avg: Option<f64>,
     pub ssd_label: String,
+    /// Real physical Efficiency core count from `sysctl hw.perflevel1.physicalcpu` (when known).
+    pub max_eff_cores: Option<usize>,
+    /// Real physical Performance core count from `sysctl hw.perflevel0.physicalcpu` (when known).
+    pub max_perf_cores: Option<usize>,
 }
 
 pub fn build_runtime_sensor_readings(samples: &DiscoveredTempSamples) -> Vec<TempSensorReading> {
@@ -151,6 +155,9 @@ pub fn build_runtime_sensor_readings(samples: &DiscoveredTempSamples) -> Vec<Tem
         });
     }
 
+    let eff_limit = samples.max_eff_cores.unwrap_or(16).min(16);
+    let perf_limit = samples.max_perf_cores.unwrap_or(24).min(24);
+
     let mut all_cpu = Vec::with_capacity(samples.eff_cores.len() + samples.perf_cores.len());
     all_cpu.extend_from_slice(&samples.eff_cores);
     all_cpu.extend_from_slice(&samples.perf_cores);
@@ -162,12 +169,27 @@ pub fn build_runtime_sensor_readings(samples: &DiscoveredTempSamples) -> Vec<Tem
             temp_c: Metric::Value(avg_c),
         });
     }
+    if let Some(peak_c) = all_cpu
+        .iter()
+        .copied()
+        .filter(|t| t.is_finite() && (12.0..=115.0).contains(t))
+        .fold(None, |acc: Option<f64>, v| {
+            Some(acc.map_or(v, |cur| cur.max(v)))
+        })
+    {
+        list.push(TempSensorReading {
+            name: "CPU Die Peak".into(),
+            category: "CPU".into(),
+            icon: "cpu".into(),
+            temp_c: Metric::Value(round1(peak_c)),
+        });
+    }
     for (i, t) in samples
         .eff_cores
         .iter()
         .copied()
         .filter(|t| t.is_finite() && (12.0..=115.0).contains(t))
-        .take(16)
+        .take(eff_limit)
         .enumerate()
     {
         list.push(TempSensorReading {
@@ -182,7 +204,7 @@ pub fn build_runtime_sensor_readings(samples: &DiscoveredTempSamples) -> Vec<Tem
         .iter()
         .copied()
         .filter(|t| t.is_finite() && (12.0..=115.0).contains(t))
-        .take(24)
+        .take(perf_limit)
         .enumerate()
     {
         list.push(TempSensorReading {
@@ -193,12 +215,20 @@ pub fn build_runtime_sensor_readings(samples: &DiscoveredTempSamples) -> Vec<Tem
         });
     }
 
+    if let Some(avg_g) = avg_opt(&samples.gpu_clusters) {
+        list.push(TempSensorReading {
+            name: "GPU Cluster Average".into(),
+            category: "GPU".into(),
+            icon: "gpu".into(),
+            temp_c: Metric::Value(avg_g),
+        });
+    }
     for (i, t) in samples
         .gpu_clusters
         .iter()
         .copied()
         .filter(|t| t.is_finite() && (12.0..=115.0).contains(t))
-        .take(16)
+        .take(8)
         .enumerate()
     {
         list.push(TempSensorReading {
@@ -206,14 +236,6 @@ pub fn build_runtime_sensor_readings(samples: &DiscoveredTempSamples) -> Vec<Tem
             category: "GPU".into(),
             icon: "gpu".into(),
             temp_c: Metric::Value(round1(t)),
-        });
-    }
-    if let Some(avg_g) = avg_opt(&samples.gpu_clusters) {
-        list.push(TempSensorReading {
-            name: "GPU Cluster Average".into(),
-            category: "GPU".into(),
-            icon: "gpu".into(),
-            temp_c: Metric::Value(avg_g),
         });
     }
 
@@ -388,15 +410,32 @@ mod tests {
         );
 
         let samples = DiscoveredTempSamples {
-            eff_cores: vec![38.2, 39.1, f64::NAN, 0.0, 40.0],
-            perf_cores: vec![45.0; 28], // future M5 Ultra core count
+            eff_cores: vec![38.2, 39.1, f64::NAN, 0.0, 40.0, 41.0, 42.0, 43.0, 44.0],
+            perf_cores: vec![45.0; 28], // extra SMC die sensors beyond physical cores
             gpu_clusters: vec![42.5, 43.5],
             ssd_label: String::new(),
+            max_eff_cores: Some(6),
+            max_perf_cores: Some(4),
             ..Default::default()
         };
         let sensors = build_runtime_sensor_readings(&samples);
         assert!(sensors.iter().any(|s| s.name == "CPU Core Average"));
+        assert!(sensors.iter().any(|s| s.name == "CPU Die Peak"));
         assert!(sensors.iter().any(|s| s.name == "GPU Cluster Average"));
+        assert_eq!(
+            sensors
+                .iter()
+                .filter(|s| s.name.starts_with("CPU Performance Core "))
+                .count(),
+            4
+        );
+        assert_eq!(
+            sensors
+                .iter()
+                .filter(|s| s.name.starts_with("CPU Efficiency Core "))
+                .count(),
+            6
+        );
         // Corrupt NaN / 0.0 values are filtered out, never emitted as 0 C
         for s in &sensors {
             let v = s.temp_c.copied_value().expect("valid temp value");

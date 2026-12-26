@@ -1,5 +1,5 @@
 // Thin CSP-strict Tauri DOM bridge for EXIS.
-// All view rendering, localization (TR/EN), onboarding, fit diagnosis, and state formatting
+// All view rendering, localization (TR/EN), onboarding, fit diagnosis, and formatting
 // live in pure Rust (`crates/exis-ui`, `crates/exis-core`, `crates/exis-providers`, `crates/exis-bench`).
 (function () {
   'use strict';
@@ -15,6 +15,9 @@
   let showOnboarding = false;
   let selectedModelIdx = null;
   let fitDiagnosis = null;
+  let selectedProfileIdx = null;
+  let selectedBenchModel = null;
+  let benchRunning = false;
   let benchBefore = null;
   let benchAfter = null;
   let pendingDiff = null;
@@ -24,6 +27,7 @@
   let refreshTimer = null;
   let lastFocused = null;
   let themeMode = localStorage.getItem('exis_theme') || 'system';
+  const openAccordions = new Set(['CPU']);
 
   const $ = (id) => document.getElementById(id);
 
@@ -59,7 +63,7 @@
         statusMessage = null;
         renderView(false);
       }
-    }, 4500);
+    }, 5000);
   }
 
   function closeModals() {
@@ -70,9 +74,30 @@
     }
   }
 
+  function syncAccordionStateBeforePatch() {
+    document.querySelectorAll('details[data-acc]').forEach((d) => {
+      const key = d.dataset.acc;
+      if (!key) return;
+      if (d.open) openAccordions.add(key);
+      else openAccordions.delete(key);
+    });
+  }
+
+  function restoreAccordionStateAfterPatch() {
+    document.querySelectorAll('details[data-acc]').forEach((d) => {
+      const key = d.dataset.acc;
+      if (key && openAccordions.has(key)) {
+        d.setAttribute('open', '');
+      }
+    });
+  }
+
   async function renderView(forceRefresh = false, loading = false, errorMessage = null) {
     const root = $('exis-root');
     if (!root) return;
+    syncAccordionStateBeforePatch();
+    const prevScroll = document.querySelector('.content')?.scrollTop || 0;
+
     try {
       const res = await invoke('render_exis_ui', {
         req: {
@@ -83,6 +108,9 @@
           selected_model_idx: selectedModelIdx,
           inventory,
           fit_diagnosis: fitDiagnosis,
+          selected_profile_idx: selectedProfileIdx,
+          selected_bench_model: selectedBenchModel,
+          bench_running: benchRunning,
           bench_before: benchBefore,
           bench_after: benchAfter,
           pending_diff: pendingDiff,
@@ -92,8 +120,14 @@
         }
       });
       lastSnap = res.snapshot;
+      if (!selectedBenchModel && lastSnap?.installed_models?.length) {
+        selectedBenchModel = lastSnap.installed_models[0].name;
+      }
       root.setAttribute('aria-busy', loading ? 'true' : 'false');
       root.innerHTML = res.html;
+      restoreAccordionStateAfterPatch();
+      const contentEl = document.querySelector('.content');
+      if (contentEl && prevScroll > 0) contentEl.scrollTop = prevScroll;
     } catch (err) {
       root.setAttribute('aria-busy', 'false');
       root.textContent = String(err);
@@ -113,7 +147,9 @@
     if (refreshTimer) clearInterval(refreshTimer);
     const secs = Math.max(2, Number(cfg?.refresh_secs || 3));
     refreshTimer = setInterval(() => {
-      if (!document.hidden && !document.querySelector('.modal-backdrop.open')) {
+      const activeTag = document.activeElement?.tagName;
+      const editing = activeTag === 'INPUT' || activeTag === 'SELECT' || activeTag === 'TEXTAREA';
+      if (!document.hidden && !editing && !benchRunning && !document.querySelector('.modal-backdrop.open')) {
         renderView(false);
       }
     }, secs * 1000);
@@ -140,7 +176,7 @@
     lastFocused = document.activeElement;
     const box = $('removeHelperDetails');
     if (box) {
-      box.innerHTML = `<div><code class="path">${esc(audit.path)}</code></div><div class="muted">uid:${esc(audit.owner_uid)} · mode:${esc(audit.mode_octal)} · ${audit.is_symlink ? 'SYMLINK' : 'file'}</div>`;
+      box.innerHTML = `<div><code class="path">${esc(audit.path)}</code></div><div class="muted">uid:${esc(audit.owner_uid)} · mode:${esc(audit.mode_octal)} · ${audit.is_symlink ? 'SYMLINK' : 'dosya'}</div>`;
     }
     $('removeHelperModal')?.classList.add('open');
   }
@@ -153,7 +189,7 @@
       const plan = await invoke('plan_model_delete', { provider: m.provider, modelId: m.id, mode });
       pendingDelete = { provider: m.provider, modelId: m.id, mode };
       const desc = $('modelDeleteDesc');
-      if (desc) desc.textContent = `${m.name} (${m.provider_label}) · Net: ${fmtBytes(plan.net_reclaimable_bytes)}`;
+      if (desc) desc.textContent = `${m.name} (${m.provider_label}) · Açılacak net alan: ${fmtBytes(plan.net_reclaimable_bytes)}`;
       const box = $('modelDeletePlanBox');
       if (box) {
         const rmHtml = (plan.files_to_remove || []).slice(0, 8).map((f) => `<div><code class="path">${esc(f.path)}</code> (${fmtBytes(f.size_bytes)})</div>`).join('');
@@ -252,7 +288,7 @@
       await invoke('reveal_model_in_finder', { path: arg }).catch((e) => flashStatus(String(e)));
     } else if (action === 'copy-text') {
       await invoke('copy_text', { text: arg });
-      flashStatus('Kopyalandı.');
+      flashStatus('Panoya kopyalandı.');
     } else if (action === 'copy-report') {
       const pre = document.querySelector('.report-pre');
       if (pre) {
@@ -261,7 +297,7 @@
       }
     } else if (action === 'unload-ollama') {
       const n = await invoke('unload_ollama');
-      flashStatus(`${n} model bellekten indirildi.`);
+      flashStatus(n > 0 ? `${n} model RAM'den kapatıldı.` : 'Kapatılacak açık model yoktu.');
       await renderView(true);
     } else if (action === 'open-clean-modal') {
       openCleanModal();
@@ -271,7 +307,7 @@
       closeModals();
       if (!apps.length && !unloadModels) return;
       const res = await invoke('clean_memory', { apps, unloadModels });
-      flashStatus(`+${fmtBytes(res.reclaimed_bytes)} bellek açıldı.`);
+      flashStatus(`+${fmtBytes(res.reclaimed_bytes)} RAM açıldı.`);
       await renderView(true);
     } else if (action === 'quit-single-app') {
       await invoke('quit_single_app', { appName: arg });
@@ -283,12 +319,14 @@
       openRemoveHelperModal();
     } else if (action === 'confirm-remove-helper') {
       closeModals();
-      await invoke('uninstall_fan_helper', { confirmed: true }).then(() => flashStatus('Eski yardımcı kaldırıldı.')).catch((e) => flashStatus(String(e?.message || e)));
+      await invoke('uninstall_fan_helper', { confirmed: true }).then(() => flashStatus('Eski fan yardımcısı kaldırıldı.')).catch((e) => flashStatus(String(e?.message || e)));
       await renderView(true);
     } else if (action === 'preview-profile') {
+      const idx = Number(arg);
       const profiles = await invoke('list_optimization_profiles');
-      const p = profiles[Number(arg)];
+      const p = profiles[idx];
       if (!p) return;
+      selectedProfileIdx = idx;
       pendingProfileTuning = {
         flash_attention: p.flash_attention,
         kv_cache_type: p.kv_cache_type,
@@ -301,22 +339,38 @@
       await renderView(false);
     } else if (action === 'apply-pending-diff') {
       if (!pendingProfileTuning) return;
+      flashStatus('Profil uygulanıyor ve Ollama yenileniyor...');
       await invoke('apply_ollama_transaction', { tuning: pendingProfileTuning, restartOllama: true, confirmed: true })
-        .then(() => { pendingDiff = null; pendingProfileTuning = null; flashStatus('Ayarlar SHA-256 yedekli olarak uygulandı.'); })
+        .then(() => { pendingDiff = null; flashStatus('Profil uygulandı. Şimdi tekrar hız testi çalıştırıp farkı görebilirsin.'); })
         .catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'run-benchmark') {
-      const model = lastSnap?.ollama_loaded?.[0]?.name || lastSnap?.installed_models?.[0]?.name;
-      if (!model) { flashStatus('Hız testi için kurulu Ollama modeli bulunamadı.'); return; }
-      flashStatus(`Hız testi çalışıyor (${model})...`);
+      const selectEl = $('benchModelSelect');
+      const model = (selectEl && selectEl.value) || selectedBenchModel || lastSnap?.installed_models?.[0]?.name;
+      if (!model) { flashStatus('Test için kurulu Ollama modeli bulunamadı.'); return; }
+      selectedBenchModel = model;
+      benchRunning = true;
+      statusMessage = `Gerçek hız testi çalışıyor (${model})... Bu işlem 5–20 saniye sürebilir.`;
+      await renderView(false);
       const res = await invoke('run_model_benchmark', {
-        req: { backend: 'ollama', base_url: 'http://127.0.0.1:11434', model, prompt: 'Explain unified memory on Apple Silicon concisely.', num_predict: 96, context_length: 4096, disable_thinking: false, kv_cache_type: null, flash_attention: null }
+        req: { backend: 'ollama', base_url: 'http://127.0.0.1:11434', model, prompt: 'Explain unified memory on Apple Silicon in three clear sentences.', num_predict: 96, context_length: 4096, disable_thinking: false, kv_cache_type: null, flash_attention: null }
       }).catch((e) => { flashStatus(String(e)); return null; });
+      benchRunning = false;
       if (res) {
-        if (!benchBefore) benchBefore = res;
-        else benchAfter = res;
-        await renderView(true);
+        if (!benchBefore) {
+          benchBefore = res;
+          flashStatus('İlk ölçüm (Önce) tamamlandı! Şimdi bir profil uygulayıp tekrar ölç.');
+        } else {
+          benchAfter = res;
+          flashStatus('İkinci ölçüm (Sonra) tamamlandı — Önce/Sonra farkı aşağıda.');
+        }
       }
+      await renderView(true);
+    } else if (action === 'reset-benchmark') {
+      benchBefore = null;
+      benchAfter = null;
+      flashStatus('Hız testi sonuçları sıfırlandı.');
+      await renderView(false);
     } else if (action === 'undo-last-tx') {
       await invoke('undo_last_transaction', { restartOllama: true }).then(() => flashStatus('Son değişiklik geri alındı.')).catch((e) => flashStatus(String(e)));
       await renderView(true);
@@ -324,54 +378,12 @@
       await invoke('restore_transaction_point', { txId: arg, restartOllama: true }).then(() => flashStatus('Seçilen noktaya dönüldü.')).catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'restore-all-tx') {
-      await invoke('restore_all_transactions', { restartOllama: true }).then(() => flashStatus('Tüm EXIS ayarları orijinale döndürüldü.')).catch((e) => flashStatus(String(e)));
-      await renderView(true);
-    } else if (action === 'select-thermal-profile') {
-      if (!cfg) return;
-      cfg.active_preset_id = arg;
-      await invoke('save_config', { newCfg: cfg });
-      flashStatus('Termal profil güncellendi.');
-      await renderView(true);
-    } else if (action === 'delete-thermal-profile') {
-      if (!cfg) return;
-      cfg.presets = (cfg.presets || []).filter((p) => p.builtin || p.id !== arg);
-      if (cfg.active_preset_id === arg) cfg.active_preset_id = 'auto';
-      await invoke('save_config', { newCfg: cfg });
-      flashStatus('Özel termal profil silindi.');
+      await invoke('restore_all_transactions', { restartOllama: true }).then(() => flashStatus('Tüm Ollama ayarları ilk haline döndürüldü.')).catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'set-thermal-guard-mode') {
       if (!cfg) return;
       cfg.thermal_guard_mode = arg;
       await invoke('save_config', { newCfg: cfg });
-      await renderView(true);
-    } else if (action === 'set-auto-switch-mode') {
-      if (!cfg) return;
-      cfg.auto_switch_mode = arg;
-      cfg.ai_auto_cool = arg === 'ai';
-      cfg.stress_auto_cool = arg === 'stress';
-      await invoke('save_config', { newCfg: cfg });
-      await renderView(true);
-    } else if (action === 'create-thermal-profile') {
-      if (!cfg) return;
-      const name = String($('newThermalProfileName')?.value || '').trim();
-      if (!name) { flashStatus('Lütfen bir profil adı yazın.'); return; }
-      const startTemp = Number($('newThermalStartTemp')?.value || 55);
-      const maxTemp = Number($('newThermalMaxTemp')?.value || 82);
-      const id = 'custom_' + Date.now();
-      cfg.presets = cfg.presets || [];
-      cfg.presets.push({
-        id,
-        name,
-        mode: 'sensor',
-        fixed_rpm: 2400,
-        sensor_name: 'CPU Core Average',
-        start_temp: startTemp,
-        max_temp: Math.max(maxTemp, startTemp + 5),
-        builtin: false
-      });
-      cfg.active_preset_id = id;
-      await invoke('save_config', { newCfg: cfg });
-      flashStatus(`"${name}" profili eklendi.`);
       await renderView(true);
     } else if (action === 'toggle-lang') {
       if (!cfg) return;
@@ -406,7 +418,19 @@
     handleAction(btn.dataset.action, btn.dataset.arg || '').catch((err) => flashStatus(String(err)));
   });
 
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (d && d.tagName === 'DETAILS' && d.dataset?.acc) {
+      if (d.open) openAccordions.add(d.dataset.acc);
+      else openAccordions.delete(d.dataset.acc);
+    }
+  }, true);
+
   document.addEventListener('change', async (e) => {
+    if (e.target.dataset?.select === 'bench-model') {
+      selectedBenchModel = e.target.value;
+      return;
+    }
     const pref = e.target.dataset?.pref;
     if (!pref || !cfg) return;
     const checked = Boolean(e.target.checked);

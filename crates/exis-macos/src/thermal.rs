@@ -449,9 +449,25 @@ mod inner {
         (avg(&pmu_dies), avg(&nand_temps))
     }
 
+    fn hardware_core_limits() -> (Option<usize>, Option<usize>) {
+        static LIMITS: OnceLock<(Option<usize>, Option<usize>)> = OnceLock::new();
+        *LIMITS.get_or_init(|| {
+            let p = crate::vm_stats::read_sysctl_u32(c"hw.perflevel0.physicalcpu")
+                .map(|v| v as usize)
+                .filter(|&v| v > 0);
+            let e = crate::vm_stats::read_sysctl_u32(c"hw.perflevel1.physicalcpu")
+                .map(|v| v as usize)
+                .filter(|&v| v > 0);
+            (p, e)
+        })
+    }
+
     pub fn read_temp_sensors() -> Vec<TempSensorReading> {
+        let (max_perf, max_eff) = hardware_core_limits();
         let mut samples = DiscoveredTempSamples {
             ssd_label: ssd_display_name().to_string(),
+            max_eff_cores: max_eff,
+            max_perf_cores: max_perf,
             ..Default::default()
         };
 
