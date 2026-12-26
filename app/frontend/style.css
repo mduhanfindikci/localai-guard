@@ -355,27 +355,33 @@ html, body {
   margin-top: var(--sp-2);
 }
 
-.fan-item { padding: 6px 0; border-bottom: 1px solid var(--hairline); }
-.fan-item:last-of-type { border-bottom: none; }
-.meter-track {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--bg-subtle);
-  overflow: hidden;
-  margin: 4px 0;
+.kpi-row-inline {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-1);
 }
-.meter-fill { height: 100%; background: var(--accent); border-radius: 999px; }
-.w-0 { width: 0%; }
-.w-10 { width: 10%; }
-.w-20 { width: 20%; }
-.w-30 { width: 30%; }
-.w-40 { width: 40%; }
-.w-50 { width: 50%; }
-.w-60 { width: 60%; }
-.w-70 { width: 70%; }
-.w-80 { width: 80%; }
-.w-90 { width: 90%; }
-.w-100 { width: 100%; }
+.sparkline {
+  width: 148px;
+  height: 34px;
+  flex: 0 0 148px;
+  overflow: visible;
+}
+.spark-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.spark-line-warm {
+  fill: none;
+  stroke: var(--status-warn);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 .form-inline { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .input {
@@ -391,6 +397,13 @@ html, body {
 }
 .input-sm { flex: 0 0 68px; }
 .input-med { flex: 0 0 210px; max-width: 220px; }
+.textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 52px;
+  font-family: var(--font-sans);
+  line-height: 1.4;
+}
 
 .card-flex {
   display: flex;

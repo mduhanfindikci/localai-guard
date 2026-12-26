@@ -77,6 +77,19 @@
     </div>
   </div>
 
+  <!-- MODAL 5: CONFIRMED TRASH-ONLY STORAGE CLEANUP -->
+  <div id="storageTrashModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="storageTrashTitle">
+    <div class="modal">
+      <h3 id="storageTrashTitle">Çöp Kutusu'na Taşıma Onayı</h3>
+      <p class="muted" id="storageTrashDesc">Aşağıdaki doğrulanmış önbellek veya artık yollar kalıcı olarak silinmez; yalnızca macOS Çöp Kutusu'na taşınır.</p>
+      <div class="modal-box" id="storageTrashList"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" data-action="close-modals">İptal</button>
+        <button type="button" class="btn danger" data-action="confirm-storage-trash">Onayla ve Çöp Kutusu'na Taşı</button>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

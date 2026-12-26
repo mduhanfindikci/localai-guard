@@ -1164,9 +1164,21 @@ pub(crate) struct RenderUiRequest {
     pub(crate) inventory: Option<exis_providers::UnifiedModelInventory>,
     pub(crate) fit_diagnosis: Option<exis_core::ModelFitDiagnosis>,
     #[serde(default)]
+    pub(crate) kv_calc_class: Option<String>,
+    #[serde(default)]
+    pub(crate) kv_calc_precision: Option<String>,
+    #[serde(default)]
+    pub(crate) storage: Option<exis_core::StorageOverview>,
+    #[serde(default)]
+    pub(crate) app_leftover_plan: Option<exis_core::AppLeftoverPlan>,
+    #[serde(default)]
+    pub(crate) launch_agents: Option<Vec<exis_core::LaunchAgentItem>>,
+    #[serde(default)]
     pub(crate) selected_profile_idx: Option<usize>,
     #[serde(default)]
     pub(crate) selected_bench_model: Option<String>,
+    #[serde(default)]
+    pub(crate) custom_prompt: Option<String>,
     #[serde(default)]
     pub(crate) bench_running: bool,
     pub(crate) bench_before: Option<exis_bench::BenchmarkResult>,
@@ -1183,7 +1195,110 @@ pub(crate) struct RenderUiResponse {
     pub(crate) snapshot: SystemSnapshot,
 }
 
-fn build_debug_report_text(snap: &SystemSnapshot) -> String {
+fn resolve_home_dir() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME dizini okunamadı.".to_string())
+}
+
+fn cached_battery_health() -> Metric<exis_core::BatteryHealth> {
+    static BAT_CACHE: std::sync::OnceLock<Mutex<(Instant, Metric<exis_core::BatteryHealth>)>> =
+        std::sync::OnceLock::new();
+    let cell =
+        BAT_CACHE.get_or_init(|| Mutex::new((Instant::now(), exis_macos::read_battery_health())));
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    let ttl = if matches!(guard.1, Metric::Unsupported) {
+        Duration::from_secs(300)
+    } else {
+        Duration::from_secs(30)
+    };
+    if guard.0.elapsed() >= ttl {
+        guard.1 = exis_macos::read_battery_health();
+        guard.0 = Instant::now();
+    }
+    guard.1.clone()
+}
+
+#[tauri::command]
+pub(crate) async fn scan_storage_overview() -> Result<exis_core::StorageOverview, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let home = resolve_home_dir()?;
+        Ok(exis_macos::scan_storage_overview(
+            &home,
+            Path::new("/Applications"),
+        ))
+    })
+    .await
+    .map_err(|e| format!("Depolama taraması başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn scan_app_leftovers(
+    app_path: String,
+) -> Result<exis_core::AppLeftoverPlan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = resolve_home_dir()?;
+        exis_macos::scan_app_leftovers(&home, Path::new(&app_path))
+    })
+    .await
+    .map_err(|e| format!("Uygulama artığı taraması başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn trash_storage_paths(
+    paths: Vec<String>,
+    confirmed: Option<bool>,
+) -> Result<exis_core::StorageCleanupResult, String> {
+    let ok = confirmed.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = resolve_home_dir()?;
+        exis_macos::trash_storage_paths(&home, &paths, ok)
+    })
+    .await
+    .map_err(|e| format!("Çöp Kutusu temizliği başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn reveal_storage_path(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = resolve_home_dir()?;
+        exis_macos::reveal_validated_storage_path(&home, &path)
+    })
+    .await
+    .map_err(|e| format!("Finder açılamadı: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn list_launch_agents() -> Result<Vec<exis_core::LaunchAgentItem>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let home = resolve_home_dir()?;
+        Ok(exis_macos::list_user_launch_agents(&home))
+    })
+    .await
+    .map_err(|e| format!("Başlangıç öğeleri listelenemedi: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn toggle_launch_agent(
+    plist_path: String,
+    enable: bool,
+    confirmed: Option<bool>,
+) -> Result<exis_core::LaunchAgentItem, String> {
+    let ok = confirmed.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = resolve_home_dir()?;
+        let engine = default_tx_engine()?;
+        exis_macos::toggle_user_launch_agent(&home, &plist_path, enable, ok, &engine)
+    })
+    .await
+    .map_err(|e| format!("Başlangıç öğesi güncellenemedi: {e}"))?
+}
+
+fn build_debug_report_text(
+    snap: &SystemSnapshot,
+    battery: &Metric<exis_core::BatteryHealth>,
+) -> String {
     let mem_line = match &snap.memory_metric {
         Metric::Value(m) => format!(
             "{:.1}% ({} / {}, Free: {}, Swap: {})",
@@ -1200,8 +1315,16 @@ fn build_debug_report_text(snap: &SystemSnapshot) -> String {
         .copied_value()
         .map(exis_ui::fmt_bytes)
         .unwrap_or_else(|| "Unavailable".into());
+    let bat_line = match battery {
+        Metric::Value(b) => format!(
+            "{:.1}% health ({} cycles, {}% charge)",
+            b.max_capacity_pct, b.cycle_count, b.current_charge_pct
+        ),
+        Metric::Unsupported => "Desktop Mac (No Battery)".into(),
+        Metric::Unavailable(_) => "Unavailable".into(),
+    };
     format!(
-        "=== EXIS v{} DIAGNOSTIC REPORT ===\nHardware : {} ({}) · macOS {}\nMemory   : {} [Pressure: {}]\nMetal GPU: {} (Working Set Budget: {})\nStorage  : {} free / {}\nFans     : {} ({})\nLegacyHelper: {} ({})\n",
+        "=== EXIS v{} DIAGNOSTIC REPORT ===\nHardware : {} ({}) · macOS {}\nMemory   : {} [Pressure: {}]\nMetal GPU: {} (Working Set Budget: {})\nStorage  : {} free / {}\nBattery  : {}\nSensors  : {} active\nLegacyHelper: {} ({})\n",
         env!("CARGO_PKG_VERSION"),
         snap.chip_name,
         snap.model_id,
@@ -1212,8 +1335,8 @@ fn build_debug_report_text(snap: &SystemSnapshot) -> String {
         gpu_budget,
         exis_ui::fmt_bytes(snap.ssd_avail),
         exis_ui::fmt_bytes(snap.ssd_total),
-        snap.fans.len(),
-        if snap.fans.is_empty() { "Passive / Fanless" } else { "Active (Read-Only)" },
+        bat_line,
+        snap.sensors.len(),
         snap.legacy_fan_helper.present,
         snap.legacy_fan_helper.status_code,
     )
@@ -1229,6 +1352,7 @@ pub(crate) async fn render_exis_ui(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
+    let history_arc = Arc::clone(&state.telemetry_history);
     let safe = state.safety_override.load(Ordering::Relaxed);
     let boost = state.ai_boost_active.load(Ordering::Relaxed);
     let t_state = ThermalPhase::from_u8(state.thermal_phase.load(Ordering::Relaxed))
@@ -1243,7 +1367,17 @@ pub(crate) async fn render_exis_ui(
             t_state,
             req.force_refresh.unwrap_or(false),
         );
-        let debug_report = build_debug_report_text(&snap);
+        let battery = cached_battery_health();
+        let history = {
+            let mut h = history_arc.lock().unwrap_or_else(|e| e.into_inner());
+            h.push(
+                snap.memory_metric.value().map(|m| m.used_pct),
+                snap.gpu_utilization_metric.copied_value().map(f64::from),
+                snap.cpu_temp_metric.copied_value(),
+            );
+            h.snapshot()
+        };
+        let debug_report = build_debug_report_text(&snap, &battery);
         let tuning = get_ollama_tuning_impl();
         let (journal, archived_journal_count) = default_tx_engine()
             .map(|e| {
@@ -1274,10 +1408,11 @@ pub(crate) async fn render_exis_ui(
             gpu_utilization_pct: snap.gpu_utilization_metric.clone().map(f64::from),
             cpu_temp_c: snap.cpu_temp_metric.clone(),
             gpu_temp_c: snap.gpu_temp_metric.clone(),
+            battery,
+            history,
             mem_pressure: snap.mem_pressure.clone(),
             ssd_avail_bytes: snap.ssd_avail,
             ssd_total_bytes: snap.ssd_total,
-            fans: snap.fans.clone(),
             sensors: snap.sensors.clone(),
             legacy_helper: snap.legacy_fan_helper.clone(),
             engines: snap
@@ -1350,9 +1485,15 @@ pub(crate) async fn render_exis_ui(
             inventory: req.inventory,
             selected_model_idx: req.selected_model_idx,
             fit_diagnosis: req.fit_diagnosis,
+            kv_calc_class: req.kv_calc_class.unwrap_or_else(|| "8b".into()),
+            kv_calc_precision: req.kv_calc_precision.unwrap_or_else(|| "q8_0".into()),
+            storage: req.storage,
+            app_leftover_plan: req.app_leftover_plan,
+            launch_agents: req.launch_agents.unwrap_or_default(),
             profiles: exis_core::builtin_optimization_profiles(),
             selected_profile_idx: req.selected_profile_idx,
             selected_bench_model: req.selected_bench_model,
+            custom_prompt: req.custom_prompt.unwrap_or_default(),
             bench_running: req.bench_running,
             bench_before: req.bench_before,
             bench_after: req.bench_after,
@@ -1378,29 +1519,8 @@ pub(crate) async fn render_exis_ui(
                 show_dock_icon: cfg.show_dock_icon,
                 bar_show_ram: cfg.bar_show_ram,
                 bar_show_temp: cfg.bar_show_temp,
-                bar_show_fan: cfg.bar_show_fan,
                 bar_show_ai: cfg.bar_show_ai,
                 swap_alert_gb: cfg.swap_alert_gb,
-            },
-            thermal_settings: exis_ui::UiThermalSettings {
-                active_profile_id: cfg.active_preset_id.clone(),
-                auto_switch_mode: cfg.auto_switch_mode.clone(),
-                thermal_guard_enabled: cfg.thermal_guard_enabled,
-                thermal_guard_mode: cfg.thermal_guard_mode.clone(),
-                profiles: cfg
-                    .presets
-                    .iter()
-                    .map(|p| exis_ui::UiThermalProfile {
-                        id: p.id.clone(),
-                        name: p.name.clone(),
-                        mode: p.mode.clone(),
-                        fixed_rpm: p.fixed_rpm,
-                        sensor_name: p.sensor_name.clone(),
-                        start_temp: p.start_temp,
-                        max_temp: p.max_temp,
-                        builtin: p.builtin,
-                    })
-                    .collect(),
             },
         };
 

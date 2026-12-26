@@ -23,7 +23,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, System};
@@ -35,6 +35,7 @@ use exis_macos::HELPER_INSTALL_PATH;
 
 struct AppState {
     config: Mutex<AppConfig>,
+    telemetry_history: Arc<Mutex<exis_core::TelemetryRingBuffer>>,
     safety_override: AtomicBool,
     ai_boost_active: AtomicBool,
     thermal_phase: AtomicU8,
@@ -48,6 +49,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState {
             config: Mutex::new(initial_cfg.clone()),
+            telemetry_history: Arc::new(Mutex::new(exis_core::TelemetryRingBuffer::new(60))),
             safety_override: AtomicBool::new(false),
             ai_boost_active: AtomicBool::new(false),
             thermal_phase: AtomicU8::new(ThermalPhase::Normal.to_u8()),
@@ -85,6 +87,12 @@ fn main() {
             undo_last_transaction,
             restore_transaction_point,
             restore_all_transactions,
+            scan_storage_overview,
+            scan_app_leftovers,
+            trash_storage_paths,
+            reveal_storage_path,
+            list_launch_agents,
+            toggle_launch_agent,
             render_exis_ui,
             plan_exis_uninstall,
             apply_exis_uninstall,
@@ -118,13 +126,13 @@ fn main() {
                 None::<&str>,
             )?;
             let sep1 = PredefinedMenuItem::separator(app)?;
-            let fan_status_i = MenuItem::with_id(
+            let storage_i = MenuItem::with_id(
                 app,
-                "fan_tab",
+                "storage_tab",
                 if is_en {
-                    "Fan & Sensors (Read-Only)..."
+                    "Storage & Cleanup..."
                 } else {
-                    "Fan ve Sensörler (Salt-Okunur)..."
+                    "Depolama ve Temizlik..."
                 },
                 true,
                 None::<&str>,
@@ -187,17 +195,8 @@ fn main() {
             let tray_menu = Menu::with_items(
                 app,
                 &[
-                    &show_i,
-                    &sep1,
-                    &fan_status_i,
-                    &sep2,
-                    &clean_i,
-                    &unload_i,
-                    &sep3,
-                    &prefs_i,
-                    &act_i,
-                    &sep4,
-                    &quit_i,
+                    &show_i, &sep1, &storage_i, &sep2, &clean_i, &unload_i, &sep3, &prefs_i,
+                    &act_i, &sep4, &quit_i,
                 ],
             )?;
 
@@ -219,11 +218,11 @@ fn main() {
                             }
                         }
                     }
-                    "fan_tab" => {
+                    "storage_tab" => {
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.show();
                             let _ = win.set_focus();
-                            let _ = win.emit("open-tab", "fan");
+                            let _ = win.emit("open-tab", "storage");
                         }
                     }
                     "clean" => {
@@ -242,7 +241,7 @@ fn main() {
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.show();
                             let _ = win.set_focus();
-                            let _ = win.emit("open-tab", "prefs");
+                            let _ = win.emit("open-tab", "system");
                         }
                     }
                     "activity" => {
@@ -327,14 +326,21 @@ fn main() {
                         .find(|s| s.name == "CPU Core Average")
                         .and_then(|s| s.temp_c.copied_value())
                         .or_else(|| hw.sensors.first().and_then(|s| s.temp_c.copied_value()));
-                    let fan_rpm =
-                        exis_core::thermal::primary_fan_rpm_metric(&hw.fans).copied_value();
+
+                    {
+                        let state = handle.state::<AppState>();
+                        let mut hist = state
+                            .telemetry_history
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        hist.push(ram_pct, None, cpu_temp);
+                    }
 
                     let title = format_tray_title(
                         &cfg,
                         ram_pct,
                         cpu_temp,
-                        fan_rpm,
+                        None,
                         loaded_count + usize::from(lm_active),
                     );
                     if last_title.as_deref() != Some(title.as_str()) {
@@ -1008,6 +1014,12 @@ mod tests {
             "undo_last_transaction",
             "restore_transaction_point",
             "restore_all_transactions",
+            "scan_storage_overview",
+            "scan_app_leftovers",
+            "trash_storage_paths",
+            "reveal_storage_path",
+            "list_launch_agents",
+            "toggle_launch_agent",
             "render_exis_ui",
             "plan_exis_uninstall",
             "apply_exis_uninstall",

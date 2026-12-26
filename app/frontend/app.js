@@ -1,22 +1,30 @@
 // Thin CSP-strict Tauri DOM bridge for EXIS.
-// All view rendering, localization (TR/EN), onboarding, fit diagnosis, and formatting
+// All view rendering, localization (TR/EN), onboarding, fit diagnosis, sparklines, and formatting
 // live in pure Rust (`crates/exis-ui`, `crates/exis-core`, `crates/exis-providers`, `crates/exis-bench`).
 (function () {
   'use strict';
 
   const invoke = window.__TAURI__.core.invoke;
   const listen = window.__TAURI__.event.listen;
-  const TABS = ['cockpit', 'models', 'tuning', 'fan', 'prefs', 'debug'];
+  const TABS = ['cockpit', 'models', 'storage', 'tuning', 'system', 'debug'];
 
   let cfg = null;
   let lastSnap = null;
   let inventory = null;
+  let storageOverview = null;
+  let appLeftoverPlan = null;
+  let selectedLeftoverApp = null;
+  let launchAgents = null;
+  let pendingTrashPaths = [];
   let activeTab = 'cockpit';
   let showOnboarding = false;
   let selectedModelIdx = null;
   let fitDiagnosis = null;
+  let kvCalcClass = '8b';
+  let kvCalcPrecision = 'q8_0';
   let selectedProfileIdx = null;
   let selectedBenchModel = null;
+  let customPrompt = '';
   let benchRunning = false;
   let benchBefore = null;
   let benchAfter = null;
@@ -90,6 +98,10 @@
         d.setAttribute('open', '');
       }
     });
+    const appSel = $('appLeftoverSelect');
+    if (appSel && selectedLeftoverApp) {
+      appSel.value = selectedLeftoverApp;
+    }
   }
 
   async function renderView(forceRefresh = false, loading = false, errorMessage = null) {
@@ -108,8 +120,14 @@
           selected_model_idx: selectedModelIdx,
           inventory,
           fit_diagnosis: fitDiagnosis,
+          kv_calc_class: kvCalcClass,
+          kv_calc_precision: kvCalcPrecision,
+          storage: storageOverview,
+          app_leftover_plan: appLeftoverPlan,
+          launch_agents: launchAgents || [],
           selected_profile_idx: selectedProfileIdx,
           selected_bench_model: selectedBenchModel,
+          custom_prompt: customPrompt,
           bench_running: benchRunning,
           bench_before: benchBefore,
           bench_after: benchAfter,
@@ -137,6 +155,26 @@
   async function refreshInventory() {
     try {
       inventory = await invoke('get_unified_models');
+    } catch (err) {
+      flashStatus(String(err));
+    }
+    await renderView(false);
+  }
+
+  async function refreshStorage() {
+    flashStatus('Depolama ve geliştirici önbellekleri taranıyor...');
+    try {
+      storageOverview = await invoke('scan_storage_overview');
+      statusMessage = `Tarama tamamlandı · ${fmtBytes(storageOverview.total_cache_bytes)} önbellek bulundu.`;
+    } catch (err) {
+      statusMessage = String(err);
+    }
+    await renderView(false);
+  }
+
+  async function refreshLaunchAgents() {
+    try {
+      launchAgents = await invoke('list_launch_agents');
     } catch (err) {
       flashStatus(String(err));
     }
@@ -179,6 +217,18 @@
       box.innerHTML = `<div><code class="path">${esc(audit.path)}</code></div><div class="muted">uid:${esc(audit.owner_uid)} · mode:${esc(audit.mode_octal)} · ${audit.is_symlink ? 'SYMLINK' : 'dosya'}</div>`;
     }
     $('removeHelperModal')?.classList.add('open');
+  }
+
+  function openStorageTrashModal(rawArg) {
+    const paths = String(rawArg || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    if (!paths.length) return;
+    lastFocused = document.activeElement;
+    pendingTrashPaths = paths;
+    const box = $('storageTrashList');
+    if (box) {
+      box.innerHTML = paths.map((p) => `<div><code class="path">${esc(p)}</code></div>`).join('');
+    }
+    $('storageTrashModal')?.classList.add('open');
   }
 
   async function openModelDeleteModal(idx, mode) {
@@ -226,17 +276,22 @@
 
   async function handleAction(action, arg) {
     if (action === 'open-tab') {
-      activeTab = TABS.includes(arg) ? arg : 'cockpit';
+      const normalized = arg === 'prefs' ? 'system' : arg;
+      activeTab = TABS.includes(normalized) ? normalized : 'cockpit';
       if (activeTab === 'models' && !inventory) await refreshInventory();
+      else if (activeTab === 'storage' && !storageOverview) await refreshStorage();
+      else if (activeTab === 'system' && launchAgents === null) await refreshLaunchAgents();
       else await renderView(false);
     } else if (action === 'finish-onboarding') {
       showOnboarding = false;
-      activeTab = TABS.includes(arg) ? arg : 'cockpit';
+      const normalized = arg === 'prefs' ? 'system' : arg;
+      activeTab = TABS.includes(normalized) ? normalized : 'cockpit';
       if (cfg && !cfg.onboarding_seen) {
         cfg.onboarding_seen = true;
         await invoke('save_config', { newCfg: cfg }).catch(() => {});
       }
-      await renderView(true);
+      if (activeTab === 'storage' && !storageOverview) await refreshStorage();
+      else await renderView(true);
     } else if (action === 'show-onboarding') {
       showOnboarding = true;
       await renderView(false);
@@ -246,6 +301,12 @@
       await refreshInventory();
     } else if (action === 'inspect-model') {
       selectedModelIdx = Number(arg);
+      await renderView(false);
+    } else if (action === 'kv-calc-class') {
+      kvCalcClass = arg || '8b';
+      await renderView(false);
+    } else if (action === 'kv-calc-prec') {
+      kvCalcPrecision = arg || 'q8_0';
       await renderView(false);
     } else if (action === 'diagnose-model') {
       const m = inventory?.models?.[Number(arg)];
@@ -286,6 +347,52 @@
       await refreshInventory();
     } else if (action === 'reveal-path') {
       await invoke('reveal_model_in_finder', { path: arg }).catch((e) => flashStatus(String(e)));
+    } else if (action === 'scan-storage') {
+      await refreshStorage();
+    } else if (action === 'reveal-storage') {
+      await invoke('reveal_storage_path', { path: arg }).catch((e) => flashStatus(String(e)));
+    } else if (action === 'plan-trash-paths') {
+      openStorageTrashModal(arg);
+    } else if (action === 'confirm-storage-trash') {
+      const targets = pendingTrashPaths.slice();
+      pendingTrashPaths = [];
+      closeModals();
+      if (!targets.length) return;
+      const res = await invoke('trash_storage_paths', { paths: targets, confirmed: true }).catch((e) => {
+        flashStatus(String(e));
+        return null;
+      });
+      if (res) {
+        const msg = res.trashed_paths.length
+          ? `${res.trashed_paths.length} öğe Çöp Kutusu'na taşındı (${fmtBytes(res.reclaimed_bytes)} açıldı).`
+          : (res.skipped_paths[0] || 'Taşınacak uygun öğe bulunamadı.');
+        storageOverview = await invoke('scan_storage_overview').catch(() => storageOverview);
+        if (selectedLeftoverApp) {
+          appLeftoverPlan = await invoke('scan_app_leftovers', { appPath: selectedLeftoverApp }).catch(() => null);
+        }
+        flashStatus(msg);
+      }
+      await renderView(true);
+    } else if (action === 'scan-app-leftovers') {
+      const appPath = String($('appLeftoverSelect')?.value || '');
+      if (!appPath) return;
+      selectedLeftoverApp = appPath;
+      appLeftoverPlan = await invoke('scan_app_leftovers', { appPath }).catch((e) => {
+        flashStatus(String(e));
+        return null;
+      });
+      await renderView(false);
+    } else if (action === 'refresh-launch-agents') {
+      await refreshLaunchAgents();
+    } else if (action === 'toggle-launch-agent') {
+      const sep = arg.indexOf('|');
+      if (sep < 0) return;
+      const enable = arg.slice(0, sep) === 'enable';
+      const plistPath = arg.slice(sep + 1);
+      await invoke('toggle_launch_agent', { plistPath, enable, confirmed: true })
+        .then((item) => flashStatus(`${item.label} ${enable ? 'etkinleştirildi' : 'devre dışı bırakıldı'}.`))
+        .catch((e) => flashStatus(String(e)));
+      await refreshLaunchAgents();
     } else if (action === 'copy-text') {
       await invoke('copy_text', { text: arg });
       flashStatus('Panoya kopyalandı.');
@@ -378,53 +485,19 @@
       const n = await invoke('prune_transaction_history').catch((e) => { flashStatus(String(e)); return 0; });
       if (n > 0) flashStatus(`${n} eski arşiv kaydı temizlendi.`);
       await renderView(true);
-    } else if (action === 'select-thermal-profile') {
-      if (!cfg) return;
-      cfg.active_preset_id = arg;
-      await invoke('save_config', { newCfg: cfg });
-      flashStatus('Termal profil seçildi ve kaydedildi.');
-      await renderView(true);
-    } else if (action === 'delete-thermal-profile') {
-      if (!cfg) return;
-      cfg.presets = (cfg.presets || []).filter((p) => p.builtin || p.id !== arg);
-      if (cfg.active_preset_id === arg) cfg.active_preset_id = 'auto';
-      await invoke('save_config', { newCfg: cfg });
-      flashStatus('Özel profil silindi.');
-      await renderView(true);
-    } else if (action === 'create-thermal-profile') {
-      if (!cfg) return;
-      const name = String($('newThermalProfileName')?.value || '').trim();
-      if (!name) { flashStatus('Lütfen profil için bir ad yazın.'); return; }
-      const mode = String($('newThermalMode')?.value || 'sensor');
-      const fixedRpm = Math.min(4900, Math.max(800, Number($('newThermalRpm')?.value || 2200)));
-      const startTemp = Math.min(90, Math.max(35, Number($('newThermalStartTemp')?.value || 55)));
-      const maxTemp = Math.min(100, Math.max(startTemp + 5, Number($('newThermalMaxTemp')?.value || 82)));
-      const id = 'custom_' + Date.now();
-      cfg.presets = cfg.presets || [];
-      cfg.presets.push({
-        id,
-        name,
-        mode: mode === 'fixed' ? 'fixed' : 'sensor',
-        fixed_rpm: fixedRpm,
-        sensor_name: 'CPU Core Average',
-        start_temp: startTemp,
-        max_temp: maxTemp,
-        builtin: false
-      });
-      cfg.active_preset_id = id;
-      await invoke('save_config', { newCfg: cfg });
-      flashStatus(`"${name}" profili kaydedildi.`);
-      await renderView(true);
     } else if (action === 'run-benchmark') {
       const selectEl = $('benchModelSelect');
       const model = (selectEl && selectEl.value) || selectedBenchModel || lastSnap?.installed_models?.[0]?.name;
       if (!model) { flashStatus('Test için kurulu Ollama modeli bulunamadı.'); return; }
+      const promptEl = $('benchCustomPrompt');
+      if (promptEl) customPrompt = promptEl.value;
+      const promptToSend = customPrompt.trim() || 'Explain unified memory on Apple Silicon in three clear sentences.';
       selectedBenchModel = model;
       benchRunning = true;
-      statusMessage = `Gerçek hız testi çalışıyor (${model})... Bu işlem 5–20 saniye sürebilir.`;
+      statusMessage = `Gerçek hız ve prompt testi çalışıyor (${model})... Bu işlem 5–20 saniye sürebilir.`;
       await renderView(false);
       const res = await invoke('run_model_benchmark', {
-        req: { backend: 'ollama', base_url: 'http://127.0.0.1:11434', model, prompt: 'Explain unified memory on Apple Silicon in three clear sentences.', num_predict: 96, context_length: 4096, disable_thinking: false, kv_cache_type: null, flash_attention: null }
+        req: { backend: 'ollama', base_url: 'http://127.0.0.1:11434', model, prompt: promptToSend, num_predict: 96, context_length: 4096, disable_thinking: false, kv_cache_type: null, flash_attention: null }
       }).catch((e) => { flashStatus(String(e)); return null; });
       benchRunning = false;
       if (res) {
@@ -450,11 +523,6 @@
       await renderView(true);
     } else if (action === 'restore-all-tx') {
       await invoke('restore_all_transactions', { restartOllama: true }).then(() => flashStatus('Tüm Ollama ayarları ilk haline döndürüldü.')).catch((e) => flashStatus(String(e)));
-      await renderView(true);
-    } else if (action === 'set-thermal-guard-mode') {
-      if (!cfg) return;
-      cfg.thermal_guard_mode = arg;
-      await invoke('save_config', { newCfg: cfg });
       await renderView(true);
     } else if (action === 'toggle-lang') {
       if (!cfg) return;
@@ -489,6 +557,12 @@
     handleAction(btn.dataset.action, btn.dataset.arg || '').catch((err) => flashStatus(String(err)));
   });
 
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'benchCustomPrompt') {
+      customPrompt = e.target.value;
+    }
+  });
+
   document.addEventListener('toggle', (e) => {
     const d = e.target;
     if (d && d.tagName === 'DETAILS' && d.dataset?.acc) {
@@ -498,6 +572,10 @@
   }, true);
 
   document.addEventListener('change', async (e) => {
+    if (e.target.id === 'appLeftoverSelect') {
+      selectedLeftoverApp = e.target.value;
+      return;
+    }
     if (e.target.dataset?.select === 'bench-model') {
       selectedBenchModel = e.target.value;
       return;
@@ -520,7 +598,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeModals(); return; }
     if (!e.metaKey) return;
-    if (e.key === ',') { e.preventDefault(); handleAction('open-tab', 'prefs'); }
+    if (e.key === ',') { e.preventDefault(); handleAction('open-tab', 'system'); }
     else if (e.key.toLowerCase() === 'w') { e.preventDefault(); invoke('hide_window').catch(() => {}); }
     else if (e.key.toLowerCase() === 'r') { e.preventDefault(); renderView(true); }
     else if (e.key >= '1' && e.key <= '6') { e.preventDefault(); handleAction('open-tab', TABS[Number(e.key) - 1]); }
