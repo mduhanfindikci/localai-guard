@@ -3,12 +3,12 @@
 cask "exis" do
   arch arm: "AppleSilicon"
 
-  version "2.5.1"
+  version "2.6.0"
   sha256 "REPLACE_WITH_NOTARIZED_DMG_SHA256"
 
   url "https://github.com/mduhanfindikci/exis/releases/download/v#{version}/EXIS-v#{version}-#{arch}.dmg"
   name "EXIS"
-  desc "Local AI and unified memory cockpit for Apple Silicon Macs"
+  desc "Zero-root local AI, unified memory, storage cleanup and system cockpit for Apple Silicon Macs"
   homepage "https://github.com/mduhanfindikci/exis"
 
   depends_on macos: ">= :ventura"
@@ -28,8 +28,7 @@ cask "exis" do
   ]
 
   caveats <<~EOS
-    EXIS runs 100% offline by default (localhost/127.0.0.1 only).
-    Fan telemetry is read-only until a Developer ID signed SMAppService + XPC daemon ships.
+    EXIS runs 100% zero-root and offline by default (localhost/127.0.0.1 only).
     Your local AI models (~/.ollama, ~/.lmstudio, ~/.cache/huggingface) are never touched on uninstall.
   EOS
 end
