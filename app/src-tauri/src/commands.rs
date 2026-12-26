@@ -1292,6 +1292,36 @@ pub(crate) async fn render_exis_ui(
 }
 
 #[tauri::command]
+pub(crate) async fn plan_exis_uninstall() -> Result<exis_macos::UninstallPlan, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let home = std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| "HOME dizini okunamadı.".to_string())?;
+        let home_path = PathBuf::from(home);
+        let paths = exis_macos::ExisPaths::from_home(&home_path);
+        Ok(exis_macos::plan_exis_uninstall(&paths, &home_path))
+    })
+    .await
+    .map_err(|e| format!("Kaldırma planı oluşturulamadı: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn apply_exis_uninstall(
+    req: exis_macos::UninstallRequest,
+) -> Result<exis_macos::UninstallReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| "HOME dizini okunamadı.".to_string())?;
+        let home_path = PathBuf::from(home);
+        let paths = exis_macos::ExisPaths::from_home(&home_path);
+        exis_macos::apply_exis_uninstall(&paths, &home_path, &req)
+    })
+    .await
+    .map_err(|e| format!("EXIS kaldırma görevi başarısız: {e}"))?
+}
+
+#[tauri::command]
 pub(crate) async fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }

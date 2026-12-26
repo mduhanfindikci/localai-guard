@@ -85,6 +85,8 @@ fn main() {
             restore_transaction_point,
             restore_all_transactions,
             render_exis_ui,
+            plan_exis_uninstall,
+            apply_exis_uninstall,
             copy_text,
             open_activity_monitor,
             hide_window,
@@ -1005,6 +1007,8 @@ mod tests {
             "restore_transaction_point",
             "restore_all_transactions",
             "render_exis_ui",
+            "plan_exis_uninstall",
+            "apply_exis_uninstall",
             "copy_text",
             "quit_app",
         ] {
