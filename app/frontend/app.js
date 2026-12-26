@@ -162,7 +162,7 @@
   }
 
   async function refreshStorage() {
-    flashStatus('Depolama ve geliştirici önbellekleri taranıyor...');
+    flashStatus('Önbellekler ve dosyalar taranıyor...');
     try {
       storageOverview = await invoke('scan_storage_overview');
       statusMessage = `Tarama tamamlandı · ${fmtBytes(storageOverview.total_cache_bytes)} önbellek bulundu.`;
@@ -373,7 +373,7 @@
       });
       if (res) {
         const msg = res.trashed_paths.length
-          ? `${res.trashed_paths.length} öğe Çöp Kutusu'na taşındı (${fmtBytes(res.reclaimed_bytes)} açıldı).`
+          ? `${res.trashed_paths.length} öğe Çöp Sepeti'ne taşındı (${fmtBytes(res.reclaimed_bytes)} açıldı).`
           : (res.skipped_paths[0] || 'Taşınacak uygun öğe bulunamadı.');
         storageOverview = await invoke('scan_storage_overview').catch(() => storageOverview);
         if (selectedLeftoverApp) {
@@ -414,7 +414,7 @@
       }
     } else if (action === 'unload-ollama') {
       const n = await invoke('unload_ollama');
-      flashStatus(n > 0 ? `${n} model RAM'den kapatıldı.` : 'Kapatılacak açık model yoktu.');
+      flashStatus(n > 0 ? `${n} model bellekten kapatıldı.` : 'Bellekte açık model bulunmuyor.');
       await renderView(true);
     } else if (action === 'open-clean-modal') {
       openCleanModal();
@@ -456,9 +456,9 @@
       await renderView(false);
     } else if (action === 'apply-pending-diff') {
       if (!pendingProfileTuning) return;
-      flashStatus('Profil uygulanıyor ve Ollama yenileniyor...');
+      flashStatus('Profil uygulanıyor, Ollama yeniden başlatılıyor...');
       await invoke('apply_ollama_transaction', { tuning: pendingProfileTuning, restartOllama: true, confirmed: true })
-        .then(() => { pendingDiff = null; pendingProfileTuning = null; selectedProfileIdx = null; flashStatus('Ayarlar SHA-256 yedekli olarak uygulandı.'); })
+        .then(() => { pendingDiff = null; pendingProfileTuning = null; selectedProfileIdx = null; flashStatus('Ayarlar yedeklenerek uygulandı.'); })
         .catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'cancel-pending-diff') {
@@ -515,10 +515,10 @@
       if (res) {
         if (!benchBefore) {
           benchBefore = res;
-          flashStatus('İlk ölçüm (Önce) tamamlandı! Şimdi bir profil uygulayıp tekrar ölç.');
+          flashStatus('İlk ölçüm tamamlandı. Şimdi bir profil seçip testi yineleyebilirsin.');
         } else {
           benchAfter = res;
-          flashStatus('İkinci ölçüm (Sonra) tamamlandı — Önce/Sonra farkı aşağıda.');
+          flashStatus('Karşılaştırma ölçümü tamamlandı.');
         }
       }
       await renderView(true);
@@ -531,10 +531,10 @@
       await invoke('undo_last_transaction', { restartOllama: true }).then(() => flashStatus('Son değişiklik geri alındı.')).catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'restore-tx-point') {
-      await invoke('restore_transaction_point', { txId: arg, restartOllama: true }).then(() => flashStatus('Seçilen noktaya dönüldü.')).catch((e) => flashStatus(String(e)));
+      await invoke('restore_transaction_point', { txId: arg, restartOllama: true }).then(() => flashStatus('Seçili yedeğe geri dönüldü.')).catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'restore-all-tx') {
-      await invoke('restore_all_transactions', { restartOllama: true }).then(() => flashStatus('Tüm Ollama ayarları ilk haline döndürüldü.')).catch((e) => flashStatus(String(e)));
+      await invoke('restore_all_transactions', { restartOllama: true }).then(() => flashStatus('Tüm ayarlar ilk haline döndürüldü.')).catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'toggle-lang') {
       if (!cfg) return;

@@ -828,9 +828,9 @@ pub(crate) fn collect_snapshot_with_options(
                     .join(", ")
             } else {
                 if cfg.lang.eq_ignore_ascii_case("en") {
-                    "Active · Idle".into()
+                    "Running · Idle".into()
                 } else {
-                    "Aktif · Beklemede".into()
+                    "Çalışıyor · Boşta".into()
                 }
             };
             ollama_loaded = loaded;

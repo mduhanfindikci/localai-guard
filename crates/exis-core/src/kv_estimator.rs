@@ -189,7 +189,7 @@ pub fn evaluate_model_fit(model: &ModelMemoryInput, hw: &HardwareBudgetInput) ->
     let (reason_tr, reason_en) = match status {
         FitStatus::Comfortable => (
             format!(
-                "Tahmini toplam bellek ({req_gb:.2} GB; KV: {kv_gb:.2} GB) etkin GPU/RAM bütçesinin ({bud_gb:.2} GB) içinde rahatça kalıyor."
+                "Modelin ihtiyaç duyduğu bellek ({req_gb:.2} GB), kullanılabilir bütçeye ({bud_gb:.2} GB) rahatça sığıyor."
             ),
             format!(
                 "Estimated total memory ({req_gb:.2} GB; KV: {kv_gb:.2} GB) fits comfortably inside the effective GPU/RAM budget ({bud_gb:.2} GB)."
@@ -197,7 +197,7 @@ pub fn evaluate_model_fit(model: &ModelMemoryInput, hw: &HardwareBudgetInput) ->
         ),
         FitStatus::Tight => (
             format!(
-                "Tahmini bellek ({req_gb:.2} GB) etkin bütçeye ({bud_gb:.2} GB) çok yakın; uzun bağlamda veya arka plan uygulamalarıyla swap riski oluşabilir."
+                "Modelin bellek ihtiyacı ({req_gb:.2} GB) kullanılabilir sınıra ({bud_gb:.2} GB) yakın. Uzun sohbetlerde yavaşlama yaşanabilir."
             ),
             format!(
                 "Estimated memory ({req_gb:.2} GB) is very close to the effective budget ({bud_gb:.2} GB); long context or background apps may trigger swap."
@@ -205,7 +205,7 @@ pub fn evaluate_model_fit(model: &ModelMemoryInput, hw: &HardwareBudgetInput) ->
         ),
         FitStatus::DoesNotFit => (
             format!(
-                "Tahmini bellek ({req_gb:.2} GB) etkin GPU/RAM bütçesini ({bud_gb:.2} GB) aşıyor; model CPU'ya taşar veya ağır takasa (swap) düşer."
+                "Modelin bellek ihtiyacı ({req_gb:.2} GB) kullanılabilir bütçeyi ({bud_gb:.2} GB) aşıyor. İşlemciye ve diske taşacağı için yavaş çalışır."
             ),
             format!(
                 "Estimated memory ({req_gb:.2} GB) exceeds the effective GPU/RAM budget ({bud_gb:.2} GB); the model will spill to CPU or heavy swap."

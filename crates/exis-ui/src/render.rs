@@ -74,19 +74,19 @@ fn render_sparkline_svg(samples: &[f64], min_v: f64, max_v: f64, line_cls: &str)
     if samples.len() < 2 {
         return String::new();
     }
-    let pts = build_sparkline_points(samples, 200.0, 34.0, min_v, max_v);
+    let pts = build_sparkline_points(samples, 120.0, 28.0, min_v, max_v);
     if pts.is_empty() {
         return String::new();
     }
     format!(
-        "<svg class=\"sparkline\" viewBox=\"0 0 200 34\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><polyline class=\"{line_cls}\" points=\"{pts}\" /></svg>"
+        "<svg class=\"sparkline\" viewBox=\"0 0 120 28\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><polyline class=\"{line_cls}\" points=\"{pts}\" /></svg>"
     )
 }
 
 fn display_keep_alive(val: &str, lang: Lang) -> String {
     match (lang, val) {
-        (Lang::Tr, "0") => "Hemen kapat".into(),
-        (Lang::En, "0") => "Unload now".into(),
+        (Lang::Tr, "0") => "hemen kapat".into(),
+        (Lang::En, "0") => "unload now".into(),
         (Lang::Tr, "5m") => "5 dk".into(),
         (Lang::Tr, "15m") => "15 dk".into(),
         (Lang::Tr, "30m") => "30 dk".into(),
@@ -94,17 +94,91 @@ fn display_keep_alive(val: &str, lang: Lang) -> String {
     }
 }
 
-/// Renders the entire 6-tab Zero-Root Apple HIG interface (strict CSP: zero inline `on*=` or `style=`).
-/// Normal daily tasks stay clean and scannable at the top; extra/advanced tools open downward in accordions.
+fn display_sensor_category(cat: &str, lang: Lang) -> String {
+    match (lang, cat) {
+        (Lang::Tr, "CPU") => "İşlemci (CPU)".into(),
+        (Lang::En, "CPU") => "Processor (CPU)".into(),
+        (Lang::Tr, "GPU") => "Grafik (GPU)".into(),
+        (Lang::En, "GPU") => "Graphics (GPU)".into(),
+        (Lang::Tr, "Sistem") => "Sistem ve Güç".into(),
+        (Lang::En, "Sistem") => "System & Power".into(),
+        (Lang::Tr, "Disk Sürücüleri") => "Depolama (SSD)".into(),
+        (Lang::En, "Disk Sürücüleri") => "Storage (SSD)".into(),
+        _ => cat.to_string(),
+    }
+}
+
+fn display_sensor_name(name: &str, lang: Lang) -> String {
+    if lang == Lang::En {
+        return name.to_string();
+    }
+    if name == "CPU Core Average" {
+        return "İşlemci Ortalaması".into();
+    }
+    if name == "CPU Die Peak" {
+        return "İşlemci En Yüksek".into();
+    }
+    if let Some(rest) = name.strip_prefix("Performance Core ") {
+        return format!("Performans Çekirdeği {rest}");
+    }
+    if let Some(rest) = name.strip_prefix("Efficiency Core ") {
+        return format!("Verimlilik Çekirdeği {rest}");
+    }
+    if name == "GPU Cluster Average" {
+        return "Grafik Ortalaması".into();
+    }
+    if let Some(rest) = name.strip_prefix("GPU Core ") {
+        return format!("Grafik Çekirdeği {rest}");
+    }
+    if name == "SoC / Unified Memory" {
+        return "Bellek ve Yonga (SoC)".into();
+    }
+    if name == "Power Delivery / PMU" {
+        return "Güç Yönetimi".into();
+    }
+    if name == "NAND / SSD" {
+        return "SSD Depolama".into();
+    }
+    if name == "Battery / Chassis" {
+        return "Pil ve Kasa".into();
+    }
+    name.to_string()
+}
+
+fn render_sidebar_button(
+    out: &mut String,
+    tab: TabId,
+    idx: usize,
+    active_tab: TabId,
+    meta: Option<&str>,
+    lang: Lang,
+) {
+    let active = tab == active_tab;
+    let cls = if active { "nav-btn active" } else { "nav-btn" };
+    let sel = if active { "true" } else { "false" };
+    let meta_html = meta
+        .filter(|m| !m.is_empty())
+        .map(|m| format!("<span class=\"nav-meta tabular\">{}</span>", esc_html(m)))
+        .unwrap_or_default();
+    let _ = write!(
+        out,
+        "<button type=\"button\" class=\"{cls}\" role=\"tab\" aria-selected=\"{sel}\" aria-controls=\"pane-{k}\" data-action=\"open-tab\" data-arg=\"{k}\" title=\"⌘{n}\"><span>{lbl}</span>{meta_html}</button>",
+        k = tab.key(),
+        n = idx + 1,
+        lbl = esc_html(tr(lang, tab.i18n_key())),
+    );
+}
+
+/// Renders the native macOS System Settings sidebar + detail interface (strict CSP: zero inline `on*=` or `style=`).
 pub fn render_app(input: &UiRenderInput) -> String {
     if input.show_onboarding {
         return render_onboarding(input);
     }
 
     let lang = input.lang;
-    let mut out = String::with_capacity(12_288);
+    let mut out = String::with_capacity(14_336);
 
-    let chip_pill = input
+    let chip_sub = input
         .snapshot
         .as_ref()
         .map(|s| {
@@ -114,32 +188,70 @@ pub fn render_app(input: &UiRenderInput) -> String {
                 .map(|m| ((m.total_bytes as f64) / 1_073_741_824.0).round() as u64)
                 .unwrap_or(0);
             if ram_gb > 0 {
-                format!("{} · {} GB", esc_html(&s.chip_name), ram_gb)
+                format!("{} · {} GB", s.chip_name, ram_gb)
             } else {
-                esc_html(&s.chip_name)
+                s.chip_name.clone()
             }
         })
         .unwrap_or_else(|| "Apple Silicon".into());
 
+    let models_count_str = input
+        .inventory
+        .as_ref()
+        .filter(|inv| !inv.models.is_empty())
+        .map(|inv| inv.models.len().to_string());
+    let backups_count_str = if !input.journal.is_empty() {
+        Some(input.journal.len().to_string())
+    } else {
+        None
+    };
+
+    out.push_str("<div class=\"workspace-shell\">");
+
+    // Left macOS System Settings Sidebar
     let _ = write!(
         out,
-        "<header class=\"topbar\"><div class=\"brand\"><span class=\"brand-title\">EXIS</span><span class=\"chip-pill tabular\">{chip_pill}</span></div><nav class=\"tabs\" role=\"tablist\" aria-label=\"EXIS\">"
+        "<aside class=\"sidebar\"><div class=\"sidebar-head\"><div class=\"brand-title\">EXIS</div><div class=\"chip-sub tabular\">{}</div></div><nav class=\"sidebar-nav\" role=\"tablist\" aria-label=\"EXIS\"><div class=\"sidebar-group-lbl\">{}</div>",
+        esc_html(&chip_sub),
+        esc_html(tr(lang, "sb_workspace")),
     );
-    for (idx, tab) in TabId::ALL.iter().enumerate() {
-        let active = *tab == input.active_tab;
-        let cls = if active { "nav-btn active" } else { "nav-btn" };
-        let sel = if active { "true" } else { "false" };
-        let _ = write!(
-            out,
-            "<button type=\"button\" class=\"{cls}\" role=\"tab\" aria-selected=\"{sel}\" aria-controls=\"pane-{k}\" data-action=\"open-tab\" data-arg=\"{k}\" title=\"⌘{n}\">{lbl}</button>",
-            k = tab.key(),
-            n = idx + 1,
-            lbl = esc_html(tr(lang, tab.i18n_key())),
-        );
-    }
-    out.push_str("</nav></header>");
+    render_sidebar_button(&mut out, TabId::Cockpit, 0, input.active_tab, None, lang);
+    render_sidebar_button(
+        &mut out,
+        TabId::Models,
+        1,
+        input.active_tab,
+        models_count_str.as_deref(),
+        lang,
+    );
+    render_sidebar_button(&mut out, TabId::Storage, 2, input.active_tab, None, lang);
+    render_sidebar_button(&mut out, TabId::Tuning, 3, input.active_tab, None, lang);
 
-    // Passive safety banner ONLY if an older legacy setuid file exists on disk
+    let _ = write!(
+        out,
+        "<div class=\"sidebar-group-lbl mt-16\">{}</div>",
+        esc_html(tr(lang, "sb_manage"))
+    );
+    render_sidebar_button(
+        &mut out,
+        TabId::System,
+        4,
+        input.active_tab,
+        backups_count_str.as_deref(),
+        lang,
+    );
+    render_sidebar_button(&mut out, TabId::Debug, 5, input.active_tab, None, lang);
+
+    let _ = write!(
+        out,
+        "</nav><div class=\"sidebar-foot\"><div class=\"muted tabular\"><span class=\"live-dot\" aria-hidden=\"true\"></span>{}</div><button type=\"button\" class=\"btn btn-sm\" data-action=\"hide-window\" title=\"⌘W\">{}</button></div></aside>",
+        esc_html(tr(lang, "footer_live")),
+        esc_html(tr(lang, "btn_hide")),
+    );
+
+    // Right Main Content Column
+    out.push_str("<div class=\"main-column\">");
+
     if let Some(snap) = input.snapshot.as_ref() {
         if snap.legacy_helper.present {
             render_legacy_alert_banner(&mut out, snap, lang);
@@ -185,21 +297,7 @@ pub fn render_app(input: &UiRenderInput) -> String {
             TabId::Debug => render_debug(&mut out, input),
         },
     }
-    out.push_str("</section></main>");
-
-    let time_str = input
-        .snapshot
-        .as_ref()
-        .map(|s| esc_html(&s.updated_time_str))
-        .unwrap_or_default();
-    let _ = write!(
-        out,
-        "<footer class=\"bottombar\"><div class=\"muted tabular\"><span class=\"live-dot\" aria-hidden=\"true\"></span>{} · {}s {time_str}</div><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"hide-window\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"open-tab\" data-arg=\"system\">{}</button></div></footer>",
-        esc_html(tr(lang, "footer_live")),
-        input.prefs.refresh_secs,
-        esc_html(tr(lang, "btn_hide")),
-        esc_html(tr(lang, "tab_system")),
-    );
+    out.push_str("</section></main></div></div>");
 
     out
 }
@@ -299,7 +397,7 @@ pub fn render_onboarding(input: &UiRenderInput) -> String {
                         .unwrap_or((0, 0));
                     let summary = if lang == Lang::Tr {
                         format!(
-                            "Mac'inde toplam {} yer kaplayan {} yerel model bulundu.",
+                            "Bu Mac'te toplam {} yer kaplayan {} yerel model bulundu.",
                             fmt_bytes(bytes),
                             count
                         )
@@ -334,7 +432,7 @@ pub fn render_onboarding(input: &UiRenderInput) -> String {
 
     let _ = write!(
         out,
-        "<div class=\"ob-footer\"><button type=\"button\" class=\"btn\" data-action=\"finish-onboarding\" data-arg=\"cockpit\">{}</button></div></div>",
+        "<div class=\"ob-footer\"><button type=\"button\" class=\"btn primary\" data-action=\"finish-onboarding\" data-arg=\"cockpit\">{}</button></div></div>",
         esc_html(tr(lang, "ob_open_cockpit")),
     );
     out
@@ -344,19 +442,19 @@ fn hardware_class_hint(gpu_budget_bytes: u64, lang: Lang) -> String {
     let gb = gpu_budget_bytes as f64 / 1_073_741_824.0;
     if gb >= 22.0 {
         if lang == Lang::Tr {
-            "Bu Mac için uygun boyut: 14B modeller rahat, 32B modeller dengeli çalışır.".into()
+            "Önerilen model boyutu: 14B modeller rahat, 32B modeller dengeli çalışır.".into()
         } else {
             "Recommended size: 14B models run comfortably; 32B models fit with q8_0 KV.".into()
         }
     } else if gb >= 10.0 {
         if lang == Lang::Tr {
-            "Bu Mac için uygun boyut: 7B–8B modeller rahat, 14B modeller sıkıştırma ile çalışır."
+            "Önerilen model boyutu: 7B–8B modeller rahat, 14B modeller sıkıştırma ile çalışır."
                 .into()
         } else {
             "Recommended size: 7B–8B models run comfortably; 14B fits tightly with q8_0 KV.".into()
         }
     } else if lang == Lang::Tr {
-        "Bu Mac için uygun boyut: 3B–4B modeller rahat, 7B modeller sınırda çalışır.".into()
+        "Önerilen model boyutu: 3B–4B modeller rahat, 7B modeller sınırda çalışır.".into()
     } else {
         "Recommended size: 3B–4B models run comfortably; 7B fits tightly.".into()
     }
@@ -381,20 +479,6 @@ fn render_legacy_alert_banner(out: &mut String, snap: &UiSnapshotSummary, lang: 
     );
 }
 
-fn display_sensor_category(cat: &str, lang: Lang) -> String {
-    match (lang, cat) {
-        (Lang::Tr, "CPU") => "İşlemci (CPU)".into(),
-        (Lang::En, "CPU") => "Processor (CPU)".into(),
-        (Lang::Tr, "GPU") => "Grafik (GPU)".into(),
-        (Lang::En, "GPU") => "Graphics (GPU)".into(),
-        (Lang::Tr, "Sistem") => "Sistem ve Güç".into(),
-        (Lang::En, "Sistem") => "System & Power".into(),
-        (Lang::Tr, "Disk Sürücüleri") => "Depolama (SSD)".into(),
-        (Lang::En, "Disk Sürücüleri") => "Storage (SSD)".into(),
-        _ => cat.to_string(),
-    }
-}
-
 fn render_cockpit(out: &mut String, input: &UiRenderInput) {
     let lang = input.lang;
     let Some(snap) = input.snapshot.as_ref() else {
@@ -407,19 +491,25 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
         return;
     };
 
-    // Row 1: Unified Memory (60s SVG sparkline) + Running AI Models
-    out.push_str("<div class=\"grid-2\">");
+    // Page Header
+    let _ = write!(
+        out,
+        "<header class=\"page-header\"><div><h1 class=\"page-title\">{}</h1><p class=\"page-sub\">{}</p></div><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"open-clean-modal\">{}</button></div></header>",
+        esc_html(tr(lang, "tab_cockpit")),
+        esc_html(tr(lang, "sub_cockpit")),
+        esc_html(tr(lang, "btn_clean_mem")),
+    );
 
-    let (ram_pct, ram_used_tot, ram_free, swap_str) = match &snap.memory {
+    // 3-Card Hero KPI Strip (Memory | Thermal & Battery | Storage)
+    let (ram_pct, ram_free, swap_str) = match &snap.memory {
         Metric::Value(m) => (
             format!("{:.1}%", m.used_pct),
-            format!("{} / {}", fmt_bytes(m.used_bytes), fmt_bytes(m.total_bytes)),
             fmt_bytes(m.available_bytes),
             fmt_bytes(m.swap_used_bytes),
         ),
         _ => {
             let na = tr(lang, "metric_unavailable").to_string();
-            (na.clone(), na.clone(), na.clone(), na)
+            (na.clone(), na.clone(), na)
         }
     };
     let gpu_budget = snap
@@ -435,13 +525,55 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
     };
     let ram_svg = render_sparkline_svg(&snap.history.ram_pct, 0.0, 100.0, "spark-line");
 
+    let cpu_t = fmt_temp_metric(
+        &snap.cpu_temp_c,
+        input.prefs.temp_unit_f,
+        input.prefs.temp_precise,
+        lang,
+    );
+    let gpu_t = fmt_temp_metric(
+        &snap.gpu_temp_c,
+        input.prefs.temp_unit_f,
+        input.prefs.temp_precise,
+        lang,
+    );
+    let gpu_util = fmt_metric_f64(&snap.gpu_utilization_pct, "%", 0, lang);
+    let temp_svg = render_sparkline_svg(&snap.history.cpu_temp_c, 25.0, 100.0, "spark-line-warm");
+    let battery_line = match &snap.battery {
+        Metric::Value(b) => {
+            let chg = if b.is_charging {
+                if lang == Lang::Tr {
+                    " · Şarjda"
+                } else {
+                    " · Charging"
+                }
+            } else {
+                ""
+            };
+            format!(
+                "<div class=\"muted tabular mt-8\">{}: {:.1}% · {} {} · {}%{}</div>",
+                if lang == Lang::Tr { "Pil" } else { "Battery" },
+                b.max_capacity_pct,
+                b.cycle_count,
+                if lang == Lang::Tr {
+                    "döngü"
+                } else {
+                    "cycles"
+                },
+                b.current_charge_pct,
+                chg
+            )
+        }
+        _ => String::new(),
+    };
+
+    out.push_str("<div class=\"kpi-strip\">");
     let _ = write!(
         out,
-        "<article class=\"card\"><div class=\"card-title\"><span>{}</span><span class=\"{pressure_cls}\">{}</span></div><div class=\"kpi-row-inline\"><div><div class=\"kpi-hero tabular\">{}</div><div class=\"muted tabular\">{}</div></div>{ram_svg}</div><div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{}</strong></div><div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{}</strong></div><div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{}</strong></div></article>",
+        "<article class=\"card card-compact\"><div class=\"kpi-head\"><span>{}</span><span class=\"{pressure_cls}\">{}</span></div><div class=\"kpi-row-inline\"><div class=\"kpi-hero tabular\">{}</div>{ram_svg}</div><div class=\"muted tabular\">{}: {} · {}: {}</div><div class=\"muted tabular\">{}: {}</div></article>",
         esc_html(tr(lang, "ck_memory")),
         esc_html(&snap.mem_pressure),
         esc_html(&ram_pct),
-        esc_html(&ram_used_tot),
         esc_html(tr(lang, "ck_free")),
         esc_html(&ram_free),
         esc_html(tr(lang, "ck_swap")),
@@ -449,8 +581,49 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
         esc_html(tr(lang, "ob_gpu_budget")),
         esc_html(&gpu_budget),
     );
+    let _ = write!(
+        out,
+        "<article class=\"card card-compact\"><div class=\"kpi-head\"><span>{}</span><span class=\"badge b-norm\">CPU</span></div><div class=\"kpi-row-inline\"><div class=\"kpi-hero tabular\">{}</div>{temp_svg}</div><div class=\"muted tabular\">GPU: {} · {}</div>{battery_line}</article>",
+        esc_html(tr(lang, "ck_hw_health")),
+        esc_html(&cpu_t),
+        esc_html(&gpu_t),
+        esc_html(&gpu_util),
+    );
+    let cache_line = input
+        .storage
+        .as_ref()
+        .map(|st| {
+            format!(
+                "{}: {}",
+                if lang == Lang::Tr {
+                    "Önbellek"
+                } else {
+                    "Caches"
+                },
+                fmt_bytes(st.total_cache_bytes)
+            )
+        })
+        .unwrap_or_else(|| {
+            format!(
+                "{}: {}",
+                if lang == Lang::Tr { "Toplam" } else { "Total" },
+                fmt_bytes(snap.ssd_total_bytes)
+            )
+        });
+    let _ = write!(
+        out,
+        "<article class=\"card card-compact card-flex\"><div class=\"kpi-head\"><span>{}</span><button type=\"button\" class=\"btn btn-sm\" data-action=\"open-tab\" data-arg=\"storage\">{}</button></div><div class=\"kpi-hero tabular\">{}</div><div class=\"muted tabular\">{}</div><div class=\"muted tabular\">{}</div></article>",
+        esc_html(tr(lang, "ck_storage_savings")),
+        esc_html(tr(lang, "btn_open_storage")),
+        esc_html(&fmt_bytes(snap.ssd_avail_bytes)),
+        esc_html(tr(lang, "ck_ssd_free")),
+        esc_html(&cache_line),
+    );
+    out.push_str("</div>");
 
-    // Card 2: Running AI Models
+    // Row 2: Active AI Models | Top Memory Consumers
+    out.push_str("<div class=\"grid-2 mt-16\">");
+
     let active_badge = if snap.loaded_models.is_empty() {
         format!(
             "<span class=\"badge b-norm\">{}</span>",
@@ -510,116 +683,18 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
     }
     let _ = write!(
         out,
-        "</div><div class=\"card-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"unload-ollama\"{}>{}</button><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"open-clean-modal\">{}</button></div></article></div>",
+        "</div><div class=\"card-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"unload-ollama\"{}>{}</button></div></article>",
         if snap.loaded_models.is_empty() { " disabled" } else { "" },
         esc_html(tr(lang, "btn_unload_ai")),
-        esc_html(tr(lang, "btn_clean_mem")),
     );
 
-    // Row 2: Hardware Health (CPU 60s sparkline + GPU + MacBook Battery) + Storage Summary
-    out.push_str("<div class=\"grid-2 mt-16\">");
-
-    let cpu_t = fmt_temp_metric(
-        &snap.cpu_temp_c,
-        input.prefs.temp_unit_f,
-        input.prefs.temp_precise,
-        lang,
-    );
-    let gpu_t = fmt_temp_metric(
-        &snap.gpu_temp_c,
-        input.prefs.temp_unit_f,
-        input.prefs.temp_precise,
-        lang,
-    );
-    let gpu_util = fmt_metric_f64(&snap.gpu_utilization_pct, "%", 0, lang);
-    let temp_svg = render_sparkline_svg(&snap.history.cpu_temp_c, 25.0, 100.0, "spark-line-warm");
-    let battery_row = match &snap.battery {
-        Metric::Value(b) => {
-            let watt = b
-                .adapter_watts
-                .map(|w| format!(" · {w}W"))
-                .unwrap_or_default();
-            let chg = if b.is_charging {
-                if lang == Lang::Tr {
-                    " · Şarj oluyor"
-                } else {
-                    " · Charging"
-                }
-            } else {
-                ""
-            };
-            format!(
-                "<div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{:.1}% · {} {} · {}%{}{}</strong></div>",
-                if lang == Lang::Tr { "Pil Sağlığı" } else { "Battery Health" },
-                b.max_capacity_pct,
-                b.cycle_count,
-                if lang == Lang::Tr { "döngü" } else { "cycles" },
-                b.current_charge_pct,
-                chg,
-                watt
-            )
-        }
-        _ => String::new(),
-    };
-
-    let _ = write!(
-        out,
-        "<article class=\"card\"><div class=\"card-title\"><span>{}</span><span class=\"badge b-ok\">{}</span></div><div class=\"kpi-row-inline\"><div><div class=\"kpi-hero tabular\">{}</div><div class=\"muted\">{}</div></div>{temp_svg}</div><div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{} · {}</strong></div>{battery_row}</article>",
-        esc_html(tr(lang, "ck_hw_health")),
-        esc_html(tr(lang, "ob_offline_badge")),
-        esc_html(&cpu_t),
-        if lang == Lang::Tr { "İşlemci (CPU)" } else { "Processor (CPU)" },
-        if lang == Lang::Tr { "Grafik (GPU)" } else { "Graphics (GPU)" },
-        esc_html(&gpu_t),
-        esc_html(&gpu_util),
-    );
-
-    // Card 4: Storage Summary (calm shortcut into Temizlik)
-    out.push_str("<article class=\"card card-flex\">");
-    let _ = write!(
-        out,
-        "<div class=\"card-title\"><span>{}</span></div><div class=\"card-body\"><div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{} / {}</strong></div>",
-        esc_html(tr(lang, "ck_storage_savings")),
-        esc_html(tr(lang, "ck_ssd_free")),
-        esc_html(&fmt_bytes(snap.ssd_avail_bytes)),
-        esc_html(&fmt_bytes(snap.ssd_total_bytes)),
-    );
-    if let Some(ref st) = input.storage {
-        let _ = write!(
-            out,
-            "<div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{}</strong></div>",
-            if lang == Lang::Tr {
-                "Temizlenebilir Önbellek"
-            } else {
-                "Reclaimable Cache"
-            },
-            esc_html(&fmt_bytes(st.total_cache_bytes)),
-        );
-    }
-    if let Some(ref inv) = input.inventory {
-        let _ =
-            write!(
-            out,
-            "<div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{} ({})</strong></div>",
-            if lang == Lang::Tr { "Kurulu Modeller" } else { "Installed Models" },
-            esc_html(&fmt_bytes(inv.unique_disk_bytes)),
-            inv.models.len(),
-        );
-    }
-    let _ = write!(
-        out,
-        "</div><div class=\"card-actions\"><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"open-tab\" data-arg=\"storage\">{}</button></div></article></div>",
-        esc_html(tr(lang, "btn_open_storage")),
-    );
-
-    // Row 3: Top Memory Consumers (compact daily view)
-    out.push_str("<article class=\"card mt-16\">");
+    out.push_str("<article class=\"card\">");
     let _ = write!(
         out,
         "<div class=\"card-title\"><span>{}</span></div>",
         esc_html(tr(lang, "ck_top_apps"))
     );
-    for (idx, p) in snap.top_procs.iter().take(6).enumerate() {
+    for (idx, p) in snap.top_procs.iter().take(5).enumerate() {
         let quit_btn = if p.can_close {
             format!(
                 "<button type=\"button\" class=\"btn btn-sm\" data-action=\"quit-single-app\" data-arg=\"{}\">{}</button>",
@@ -637,10 +712,19 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
             esc_html(&fmt_bytes(p.mem_bytes)),
         );
     }
-    out.push_str("</article>");
+    out.push_str("</article></div>");
 
-    // Extra Accordion: Live Temperature Sensors (folded by default for serene daily cockpit)
+    // Extra Accordion: Temperature Sensors (localized names, collapsed by default)
     if !snap.sensors.is_empty() {
+        let _ = write!(
+            out,
+            "<div class=\"group-label\">{}</div>",
+            if lang == Lang::Tr {
+                "Donanım Ayrıntıları"
+            } else {
+                "Hardware Details"
+            }
+        );
         let sensor_meta = format!(
             "{} · {} {}",
             cpu_t,
@@ -653,7 +737,7 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
         );
         let _ = write!(
             out,
-            "<details class=\"acc-group mt-16\" data-acc=\"ck-sensors\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
+            "<details class=\"acc-group\" data-acc=\"ck-sensors\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
             esc_html(tr(lang, "ck_sensors")),
             esc_html(&sensor_meta),
         );
@@ -700,10 +784,11 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
                     input.prefs.temp_precise,
                     lang,
                 );
+                let localized = display_sensor_name(&sn.name, lang);
                 let _ = write!(
                     out,
                     "<div class=\"kv-row\"><span>{}</span><strong class=\"tabular\">{}</strong></div>",
-                    esc_html(&sn.name),
+                    esc_html(&localized),
                     esc_html(&val),
                 );
             }
@@ -715,9 +800,6 @@ fn render_cockpit(out: &mut String, input: &UiRenderInput) {
 
 fn render_models(out: &mut String, input: &UiRenderInput) {
     let lang = input.lang;
-
-    // Primary daily view: Clean Installed Model Inventory
-    out.push_str("<article class=\"card\">");
     let count_badge = input
         .inventory
         .as_ref()
@@ -730,14 +812,17 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
             )
         })
         .unwrap_or_else(|| "--".into());
+
     let _ = write!(
         out,
-        "<div class=\"card-title\"><span>{}</span><div class=\"row-actions\"><span class=\"badge b-norm tabular\">{}</span><button type=\"button\" class=\"btn btn-sm\" data-action=\"refresh-models\">{}</button></div></div>",
-        esc_html(tr(lang, "md_inventory")),
+        "<header class=\"page-header\"><div><h1 class=\"page-title\">{}</h1><p class=\"page-sub\">{}</p></div><div class=\"row-actions\"><span class=\"badge b-norm tabular\">{}</span><button type=\"button\" class=\"btn btn-sm\" data-action=\"refresh-models\">{}</button></div></header>",
+        esc_html(tr(lang, "tab_models")),
+        esc_html(tr(lang, "sub_models")),
         esc_html(&count_badge),
         esc_html(tr(lang, "btn_refresh")),
     );
 
+    out.push_str("<article class=\"card\">");
     match input.inventory.as_ref() {
         None => {
             let _ = write!(
@@ -755,7 +840,6 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
             );
         }
         Some(inv) => {
-            out.push_str("<div class=\"model-list\">");
             for (idx, m) in inv.models.iter().enumerate() {
                 let st_badge = match m.state {
                     ModelState::Loaded => format!(
@@ -792,7 +876,7 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
                 };
                 let _ = write!(
                     out,
-                    "<div class=\"kv-row model-row\"><div><strong>{}</strong><div class=\"muted tabular\">{} · {}{}{}</div></div><div class=\"row-actions\">{st_badge}<button type=\"button\" class=\"btn btn-sm\" data-action=\"inspect-model\" data-arg=\"{idx}\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"diagnose-model\" data-arg=\"{idx}\">{}</button>{del_btns}</div></div>",
+                    "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong> {st_badge}<div class=\"muted tabular\">{} · {}{}{}</div></div><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"inspect-model\" data-arg=\"{idx}\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"diagnose-model\" data-arg=\"{idx}\">{}</button>{del_btns}</div></div>",
                     esc_html(&m.name),
                     esc_html(&m.provider_label),
                     esc_html(&fmt_bytes(m.total_size_bytes)),
@@ -802,12 +886,21 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
                     esc_html(tr(lang, "btn_fit")),
                 );
             }
-            out.push_str("</div>");
         }
     }
     out.push_str("</article>");
 
-    // Extra Accordion 1: File Paths & Location Inspector (auto-opens when clicking "Dosya Yolu")
+    let _ = write!(
+        out,
+        "<div class=\"group-label\">{}</div>",
+        if lang == Lang::Tr {
+            "Ek Araçlar"
+        } else {
+            "Extra Tools"
+        }
+    );
+
+    // Accordion 1: File Locations
     let selected_model = input
         .selected_model_idx
         .and_then(|i| input.inventory.as_ref().and_then(|inv| inv.models.get(i)));
@@ -820,7 +913,7 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
         });
     let _ = write!(
         out,
-        "<details class=\"acc-group mt-16\" data-acc=\"mod-paths\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta\">{}</span></summary><div class=\"acc-body\">",
+        "<details class=\"acc-group\" data-acc=\"mod-paths\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta\">{}</span></summary><div class=\"acc-body\">",
         esc_html(tr(lang, "md_path_inspector")),
         esc_html(path_meta),
     );
@@ -872,7 +965,7 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
     }
     out.push_str("</div></details>");
 
-    // Extra Accordion 2: Memory Fit Diagnosis + Interactive GGUF vs Apple MLX Calculator
+    // Accordion 2: Memory Fit & GGUF vs MLX Calculator
     const GIB: u64 = 1024 * 1024 * 1024;
     let cls_key = if input.kv_calc_class.is_empty() {
         "8b"
@@ -963,7 +1056,7 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
             .unwrap_or_default();
         let breakdown = if lang == Lang::Tr {
             format!(
-                "Model: {} · Sohbet belleği: {} · Sistem payı: {} · Toplam: {} / Kullanılabilir bütçe: {}",
+                "Model: {} · Sohbet belleği: {} · Sistem payı: {} · Toplam: {} / Bütçe: {}",
                 fmt_bytes(fit.weights_bytes),
                 fmt_bytes(fit.kv_cache_bytes),
                 fmt_bytes(fit.runtime_overhead_bytes),
@@ -1045,31 +1138,36 @@ fn render_models(out: &mut String, input: &UiRenderInput) {
 
 fn render_storage(out: &mut String, input: &UiRenderInput) {
     let lang = input.lang;
-
-    // Primary daily cleaner: Developer & System Caches (Trash-only)
     let total_cache_lbl = input
         .storage
         .as_ref()
         .map(|s| fmt_bytes(s.total_cache_bytes))
         .unwrap_or_else(|| "--".into());
-    out.push_str("<article class=\"card\">");
+
     let _ = write!(
         out,
-        "<div class=\"card-title\"><span>{}</span><div class=\"row-actions\"><span class=\"badge b-norm tabular\">{}</span><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"scan-storage\">{}</button></div></div>",
-        esc_html(tr(lang, "st_caches_title")),
+        "<header class=\"page-header\"><div><h1 class=\"page-title\">{}</h1><p class=\"page-sub\">{}</p></div><div class=\"row-actions\"><span class=\"badge b-norm tabular\">{}</span><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"scan-storage\">{}</button></div></header>",
+        esc_html(tr(lang, "tab_storage")),
+        esc_html(tr(lang, "sub_storage")),
         esc_html(&total_cache_lbl),
         esc_html(tr(lang, "st_scan_btn")),
     );
 
+    out.push_str("<article class=\"card\">");
+    let _ = write!(
+        out,
+        "<div class=\"card-title\"><span>{}</span></div>",
+        esc_html(tr(lang, "st_caches_title")),
+    );
     match input.storage.as_ref() {
         None => {
             let _ = write!(
                 out,
                 "<p class=\"muted\">{}</p>",
                 if lang == Lang::Tr {
-                    "Geliştirici ve uygulama önbellekleri taranıyor. Tüm temizlikler kalıcı silme yapmadan yalnızca macOS Çöp Kutusu'na taşır."
+                    "Önbellekler taranıyor. Seçtiğin dosyalar kalıcı olarak silinmez, Çöp Sepeti'ne taşınır."
                 } else {
-                    "Scanning developer and app caches. Every cleanup moves strictly to macOS Trash."
+                    "Scanning caches. Selected files are never permanently deleted; they move to macOS Trash."
                 }
             );
         }
@@ -1080,9 +1178,9 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
                     out,
                     "<p class=\"muted\">{}</p>",
                     if lang == Lang::Tr {
-                        "Taranan önbellek klasörleri temiz (0 B)."
+                        "Taranan önbellek klasörleri temiz."
                     } else {
-                        "All scanned cache folders are clean (0 B)."
+                        "All scanned cache folders are clean."
                     }
                 );
             } else {
@@ -1096,11 +1194,11 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
                     let first_path = cat.paths.first().map(String::as_str).unwrap_or("");
                     let _ = write!(
                         out,
-                        "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div><div class=\"muted tabular\">{} {}</div></div><div class=\"row-actions\"><strong class=\"tabular\">{}</strong><button type=\"button\" class=\"btn btn-sm\" data-action=\"reveal-storage\" data-arg=\"{}\">{}</button><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"plan-trash-paths\" data-arg=\"{}\">{}</button></div></div>",
+                        "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\">{}</div><div class=\"muted tabular\">{} {}</div></div><div class=\"row-actions\"><strong class=\"tabular\">{}</strong><button type=\"button\" class=\"btn btn-sm\" data-action=\"reveal-storage\" data-arg=\"{}\">{}</button><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"plan-trash-paths\" data-arg=\"{}\">{}</button></div></div>",
                         esc_html(name),
                         esc_html(desc),
                         cat.item_count,
-                        if lang == Lang::Tr { "dosya" } else { "files" },
+                        if lang == Lang::Tr { "öğe" } else { "items" },
                         esc_html(&fmt_bytes(cat.size_bytes)),
                         esc_html(first_path),
                         esc_html(tr(lang, "btn_finder")),
@@ -1113,7 +1211,17 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
     }
     out.push_str("</article>");
 
-    // Extra Accordion 1: Large Files (500 MB+)
+    let _ = write!(
+        out,
+        "<div class=\"group-label\">{}</div>",
+        if lang == Lang::Tr {
+            "Diğer Temizlik Araçları"
+        } else {
+            "More Cleanup Tools"
+        }
+    );
+
+    // Accordion 1: Large Files (500 MB+)
     let large_meta = match input.storage.as_ref() {
         Some(st) if !st.large_files.is_empty() => format!(
             "{} {} · {}",
@@ -1132,7 +1240,7 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
     };
     let _ = write!(
         out,
-        "<details class=\"acc-group mt-16\" data-acc=\"st-large\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
+        "<details class=\"acc-group\" data-acc=\"st-large\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
         esc_html(tr(lang, "st_large_title")),
         esc_html(&large_meta),
     );
@@ -1146,7 +1254,7 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
                 };
                 let _ = write!(
                     out,
-                    "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><div class=\"row-actions\"><strong class=\"tabular\">{}</strong><button type=\"button\" class=\"btn btn-sm\" data-action=\"reveal-storage\" data-arg=\"{}\">{}</button><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"plan-trash-paths\" data-arg=\"{}\">{}</button></div></div>",
+                    "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\">{}</div></div><div class=\"row-actions\"><strong class=\"tabular\">{}</strong><button type=\"button\" class=\"btn btn-sm\" data-action=\"reveal-storage\" data-arg=\"{}\">{}</button><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"plan-trash-paths\" data-arg=\"{}\">{}</button></div></div>",
                     esc_html(&f.name),
                     esc_html(folder_tr),
                     esc_html(&fmt_bytes(f.size_bytes)),
@@ -1171,7 +1279,7 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
     }
     out.push_str("</div></details>");
 
-    // Extra Accordion 2: App Leftovers Inspector
+    // Accordion 2: App Leftovers
     let apps_meta = match input.storage.as_ref() {
         Some(st) => format!(
             "{} {}",
@@ -1192,7 +1300,7 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
                 out,
                 "<p class=\"muted\">{}</p>",
                 if lang == Lang::Tr {
-                    "Uygulamalar klasöründe incelenebilir üçüncü parti uygulama bulunmadı."
+                    "Uygulamalar klasöründe incelenecek üçüncü parti uygulama bulunmadı."
                 } else {
                     "No third-party apps found in /Applications."
                 }
@@ -1218,9 +1326,9 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
             out,
             "<p class=\"muted\">{}</p>",
             if lang == Lang::Tr {
-                "Uygulamaların ~/Library altında bıraktığı artık dosyaları görmek için önce yukarıdan tarama yap."
+                "Uygulamaların geride bıraktığı dosyaları görmek için önce yukarıdan tarama yap."
             } else {
-                "Run a storage scan first, then select any app to inspect its ~/Library leftovers."
+                "Run a storage scan first, then choose an app to inspect its ~/Library leftovers."
             }
         );
     }
@@ -1238,9 +1346,9 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
                 out,
                 "<div class=\"muted\">{}</div>",
                 if lang == Lang::Tr {
-                    "Bu uygulama için ~/Library altında artık dosya bulunmadı."
+                    "Bu uygulamaya ait artık dosya bulunmadı."
                 } else {
-                    "No matching leftovers found in ~/Library for this app."
+                    "No matching leftovers found for this app."
                 }
             );
         } else {
@@ -1253,7 +1361,7 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
             for item in plan.leftovers.iter().take(8) {
                 let _ = write!(
                     out,
-                    "<div class=\"kv-row\"><span><span class=\"muted\">[{}]</span> <code class=\"path\">{}</code></span><strong class=\"tabular\">{}</strong></div>",
+                    "<div class=\"kv-row\"><span class=\"row-main\"><span class=\"muted\">[{}]</span> <code class=\"path\">{}</code></span><strong class=\"tabular\">{}</strong></div>",
                     esc_html(&item.location_label),
                     esc_html(&item.path),
                     esc_html(&fmt_bytes(item.size_bytes)),
@@ -1270,7 +1378,7 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
     }
     out.push_str("</div></details>");
 
-    // Extra Accordion 3: Zero-Leftover EXIS Uninstaller (all cleaners & uninstallers live in Cleanup!)
+    // Accordion 3: Zero-Leftover EXIS Uninstaller
     let _ = write!(
         out,
         "<details class=\"acc-group mt-8\" data-acc=\"st-uninstall\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta\">{}</span></summary><div class=\"acc-body\"><p class=\"muted\">{}</p><div class=\"row-actions mt-8\"><button type=\"button\" class=\"btn btn-sm danger\" data-action=\"open-uninstall-modal\">{}</button></div></div></details>",
@@ -1284,16 +1392,22 @@ fn render_storage(out: &mut String, input: &UiRenderInput) {
 fn render_tuning(out: &mut String, input: &UiRenderInput) {
     let lang = input.lang;
 
-    // Primary daily view: One-Click Speed & Memory Profiles
+    let _ = write!(
+        out,
+        "<header class=\"page-header\"><div><h1 class=\"page-title\">{}</h1><p class=\"page-sub\">{}</p></div></header>",
+        esc_html(tr(lang, "tab_tuning")),
+        esc_html(tr(lang, "sub_tuning")),
+    );
+
     out.push_str("<article class=\"card\">");
     let _ = write!(
         out,
         "<div class=\"card-title\"><span>{}</span><span class=\"muted\">{}</span></div>",
         esc_html(tr(lang, "ai_profiles_title")),
         if lang == Lang::Tr {
-            "Tüm değişiklikler yedeklenir ve tek tıkla geri alınabilir"
+            "Tüm değişiklikler yedeklenir"
         } else {
-            "Every change is backed up and reversible in one click"
+            "All changes are backed up"
         }
     );
     for (idx, p) in input.profiles.iter().enumerate() {
@@ -1336,16 +1450,16 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         };
         let meta_line = if lang == Lang::Tr {
             format!(
-                "Bağlam: {} · Önbellek: {} · Hazır tutma: {} · Yanıt sınırı: {} token",
-                p.recommended_context,
+                "{}K bağlam · {} önbellek · {} hazır · en fazla {} token",
+                p.recommended_context / 1024,
                 p.kv_cache_type.as_env_str(),
                 display_keep_alive(&p.keep_alive, lang),
                 p.num_predict_cap
             )
         } else {
             format!(
-                "Context: {} · KV: {} · Keep-alive: {} · Output cap: {} tok",
-                p.recommended_context,
+                "{}K context · {} KV · {} warm · up to {} tok",
+                p.recommended_context / 1024,
                 p.kv_cache_type.as_env_str(),
                 p.keep_alive,
                 p.num_predict_cap
@@ -1353,7 +1467,7 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         };
         let _ = write!(
             out,
-            "<div class=\"{row_cls}\"><div><strong>{}</strong><div class=\"muted\">{}</div><div class=\"muted tabular\">{}</div></div><div class=\"row-actions\">{live_badge}{btn_html}</div></div>",
+            "<div class=\"{row_cls}\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\">{}</div><div class=\"muted tabular\">{}</div></div><div class=\"row-actions\">{live_badge}{btn_html}</div></div>",
             esc_html(name),
             esc_html(summary),
             esc_html(&meta_line),
@@ -1376,9 +1490,9 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
                 out,
                 "<div class=\"muted mt-8\">{}</div>",
                 if lang == Lang::Tr {
-                    "Ollama zaten bu ayarlarla çalışıyor; istersen yeniden başlatarak tazeleyebilirsin."
+                    "Ollama zaten bu ayarlarla çalışıyor. İstersen yeniden başlatarak tazeleyebilirsin."
                 } else {
-                    "Ollama already matches these settings; you can still restart to refresh."
+                    "Ollama already matches these settings. You can still restart to refresh."
                 }
             );
         } else {
@@ -1400,29 +1514,38 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         );
     }
 
-    // Calm 1-line link to centralized Backups & Rollback (only shown when active changes exist)
     if !input.journal.is_empty() {
         let _ = write!(
             out,
             "<div class=\"callout mt-8\"><div class=\"kv-row\"><span>{}</span><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"undo-last-tx\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"open-backups\">{}</button></div></div></div>",
             if lang == Lang::Tr {
-                format!("{} aktif ayar değişikliği yedeklendi.", input.journal.len())
+                format!("{} ayar değişikliği yedeklendi.", input.journal.len())
             } else {
-                format!("{} active setting change(s) backed up.", input.journal.len())
+                format!("{} setting change(s) backed up.", input.journal.len())
             },
             esc_html(tr(lang, "btn_undo_last")),
-            if lang == Lang::Tr { "Tüm Yedekler →" } else { "All Backups →" },
+            if lang == Lang::Tr { "Yedekleri Gör →" } else { "View Backups →" },
         );
     }
     out.push_str("</article>");
 
-    // Extra Accordion 1: Advanced Ollama Settings & Service Control
+    let _ = write!(
+        out,
+        "<div class=\"group-label\">{}</div>",
+        if lang == Lang::Tr {
+            "Gelişmiş Araçlar"
+        } else {
+            "Advanced Tools"
+        }
+    );
+
+    // Accordion 1: Advanced Ollama Settings & Service Control
     let adv_meta = input
         .ollama_tuning
         .as_ref()
         .map(|t| {
             format!(
-                "KV: {} · {}",
+                "{} · {}",
                 t.kv_cache_type,
                 display_keep_alive(&t.keep_alive, lang)
             )
@@ -1430,11 +1553,11 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         .unwrap_or_else(|| "Ollama".into());
     let _ = write!(
         out,
-        "<details class=\"acc-group mt-16\" data-acc=\"ai-advanced\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
+        "<details class=\"acc-group\" data-acc=\"ai-advanced\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
         if lang == Lang::Tr {
-            "Gelişmiş Ollama Ayarları ve Servis Kontrolü"
+            "Gelişmiş Ollama Ayarları ve Servis"
         } else {
-            "Advanced Ollama Settings & Service Control"
+            "Advanced Ollama Settings & Service"
         },
         esc_html(&adv_meta),
     );
@@ -1454,19 +1577,19 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         };
         let _ = write!(
             out,
-            "<div class=\"kv-row\"><div><strong>Flash Attention</strong><div class=\"muted\">{}</div></div><input type=\"checkbox\" id=\"manualFlashAttn\"{fa_chk} aria-label=\"Flash Attention\" /></div>",
+            "<div class=\"kv-row\"><div class=\"row-main\"><strong>Flash Attention</strong><div class=\"muted\">{}</div></div><input type=\"checkbox\" id=\"manualFlashAttn\"{fa_chk} aria-label=\"Flash Attention\" /></div>",
             if lang == Lang::Tr {
-                "Uzun sohbetlerde (8K–16K) bellek tüketimini ciddi biçimde azaltır ve ilk yanıt süresini kısaltır."
+                "Uzun sohbetlerde bellek kullanımını azaltır ve yanıt başlangıcını hızlandırır."
             } else {
-                "Reduces attention scratch memory from O(N²) to O(N), cutting RAM overhead and TTFT on 8K–16K contexts."
+                "Lowers memory usage and speeds up first-token latency on long contexts."
             }
         );
         let _ = write!(
             out,
-            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualKvCache\" class=\"input input-med\" aria-label=\"KV Sıkıştırma\">{}{}{}</select></div>",
+            "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualKvCache\" class=\"input input-med\" aria-label=\"KV Sıkıştırma\">{}{}{}</select></div>",
             if lang == Lang::Tr { "Sohbet Belleği Sıkıştırması (KV)" } else { "KV Cache Compression" },
             if lang == Lang::Tr {
-                "q8_0 kalite kaybı olmadan sohbet belleğini yarıya indirir; q4_0 yaklaşık %72 alan kazandırır."
+                "q8_0 kaliteyi koruyarak sohbet belleğini yarı yarıya azaltır. q4_0 daha fazla alan açar."
             } else {
                 "q8_0 cuts KV memory by ~47% with minimal quality loss; q4_0 saves ~72%."
             },
@@ -1476,10 +1599,10 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         );
         let _ = write!(
             out,
-            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualKeepAlive\" class=\"input input-med\" aria-label=\"Hazır Tutma Süresi\">{}{}{}{}</select></div>",
-            if lang == Lang::Tr { "Modelin Bellekte Kalma Süresi" } else { "Keep Model Loaded For" },
+            "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualKeepAlive\" class=\"input input-med\" aria-label=\"Hazır Tutma Süresi\">{}{}{}{}</select></div>",
+            if lang == Lang::Tr { "Bellekte Kalma Süresi" } else { "Keep Model Loaded For" },
             if lang == Lang::Tr {
-                "Hemen kapat seçeneği yanıttan sonra belleği boşaltır; 15 dk arka arkaya sohbetlerde hız kazandırır."
+                "\"Hemen kapat\" yanıt bitince belleği boşaltır. 15 dakika ardışık sorularda bekleme süresini azaltır."
             } else {
                 "Unload now frees RAM immediately; 15m keeps the model warm between replies."
             },
@@ -1490,10 +1613,10 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         );
         let _ = write!(
             out,
-            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualMaxModels\" class=\"input input-med\" aria-label=\"Açık Model Sayısı\">{}{}{}</select></div>",
+            "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualMaxModels\" class=\"input input-med\" aria-label=\"Açık Model Sayısı\">{}{}{}</select></div>",
             if lang == Lang::Tr { "Aynı Anda Açık Model Sayısı" } else { "Max Simultaneously Loaded Models" },
             if lang == Lang::Tr {
-                "16 GB Mac'te 1 model önerilir; birden fazla model disk takasına (swap) düşerek hızı ciddi azaltır."
+                "16 GB bellekli Mac'lerde 1 önerilir. Birden fazla model açmak diske taşmaya ve yavaşlamaya yol açar."
             } else {
                 "Keep at 1 on 16 GB Macs to avoid overflowing GPU memory into slow SSD swap."
             },
@@ -1503,14 +1626,14 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
         );
         let _ = write!(
             out,
-            "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualNumParallel\" class=\"input input-med\" aria-label=\"Eşzamanlı İstek\">{}{}{}</select></div>",
+            "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\">{}</div></div><select id=\"manualNumParallel\" class=\"input input-med\" aria-label=\"Eşzamanlı İstek\">{}{}{}</select></div>",
             if lang == Lang::Tr { "Aynı Anda İstek Sayısı" } else { "Concurrent Request Slots" },
             if lang == Lang::Tr {
-                "Kişisel kullanımda 1 olmalıdır; artırmak belleği 2–4 kat büyütür ancak tek sohbette hız artırmaz."
+                "Kişisel kullanımda 1 bırakılmalıdır. Bu sayıyı artırmak bellek tüketimini katlar, tek sohbette hız kazandırmaz."
             } else {
-                "Keep at 1 for personal use; higher values multiply KV RAM by 2–4× with no single-chat speedup."
+                "Keep at 1 for personal use; higher values multiply KV RAM with no single-chat speedup."
             },
-            opt(&t.num_parallel, "1", if lang == Lang::Tr { "1 (Kişisel kullanım · En az bellek)" } else { "1 (Single user · Lowest RAM)" }),
+            opt(&t.num_parallel, "1", if lang == Lang::Tr { "1 (Kişisel kullanım)" } else { "1 (Single user)" }),
             opt(&t.num_parallel, "2", if lang == Lang::Tr { "2 (Çoklu istemci · 2× bellek)" } else { "2 (Multi-client · 2× KV)" }),
             opt(&t.num_parallel, "4", if lang == Lang::Tr { "4 (Sunucu · 4× bellek)" } else { "4 (Server · 4× KV)" }),
         );
@@ -1518,12 +1641,12 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
             out,
             "<div class=\"card-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"preview-manual-tuning\">{}</button><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"apply-manual-tuning\">{}</button></div>",
             if lang == Lang::Tr { "Değişikliği Önizle" } else { "Preview Diff" },
-            if lang == Lang::Tr { "Kaydet ve Ollama'yı Yeniden Başlat" } else { "Save & Restart Ollama" },
+            if lang == Lang::Tr { "Kaydet ve Yeniden Başlat" } else { "Save & Restart" },
         );
     }
     out.push_str("</div></details>");
 
-    // Extra Accordion 2: Live Prompt & Benchmark Lab
+    // Accordion 2: Live Prompt & Benchmark Lab
     let bench_meta = if let Some(b) = input.bench_after.as_ref().or(input.bench_before.as_ref()) {
         format!(
             "{} · {}",
@@ -1531,9 +1654,9 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
             fmt_metric_f64(&b.gen_tokens_per_sec, " tok/sn", 1, lang)
         )
     } else if lang == Lang::Tr {
-        "Önce → Sonra ölçüm".into()
+        "Önce / Sonra karşılaştırma".into()
     } else {
-        "Before → After benchmark".into()
+        "Before / After benchmark".into()
     };
     let _ = write!(
         out,
@@ -1563,14 +1686,14 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
             out,
             "<p class=\"muted\">{}</p>",
             if lang == Lang::Tr {
-                "Hız testi için en az bir kurulu Ollama modeli gerekir (ör. ollama pull llama3.2:3b)."
+                "Hız testi yapmak için bilgisayarda kurulu bir Ollama modeli bulunmalıdır."
             } else {
                 "Install at least one Ollama model to run live speed benchmarks."
             }
         );
     } else {
         let prompt_placeholder = if lang == Lang::Tr {
-            "İstersen kendi test sorunu yaz (boş bırakırsan standart hız testi sorusu gönderilir)..."
+            "Test için bir soru yazabilirsin (boş bırakılırsa standart soru kullanılır)..."
         } else {
             "Optional custom prompt (leave blank for standard Apple Silicon benchmark)..."
         };
@@ -1625,7 +1748,7 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
                 out,
                 "<p class=\"muted mt-8\">{}</p>",
                 if lang == Lang::Tr {
-                    "Önce mevcut hızı ölç, ardından yukarıdan bir profil uygulayıp aynı modelle tekrar ölçerek gerçek hız farkını gör."
+                    "Önce mevcut hızı ölç. Bir profil seçtikten sonra testi yineleyerek aradaki farkı gör."
                 } else {
                     "Measure baseline speed first, apply a profile above, then re-measure to compare real tok/s, TTFT, and swap."
                 }
@@ -1705,8 +1828,8 @@ fn render_tuning(out: &mut String, input: &UiRenderInput) {
     if let Some(ref sav) = input.cloud_savings {
         let _ = write!(
             out,
-            "<div class=\"kv-row mt-8\"><span class=\"muted\">{}</span><strong class=\"tabular\">${:.2} ({} tok)</strong></div>",
-            if lang == Lang::Tr { "Tahmini bulut API karşılığı" } else { "Est. cloud API equivalent" },
+            "<div class=\"kv-row mt-8\"><span class=\"muted\">{}</span><strong class=\"tabular\">${:.2} ({} token)</strong></div>",
+            if lang == Lang::Tr { "Eşdeğer bulut API maliyeti" } else { "Est. cloud API equivalent" },
             sav.estimated_cloud_equivalent_usd,
             sav.total_local_tokens,
         );
@@ -1720,13 +1843,19 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
     let launch_checked = input.snapshot.as_ref().is_some_and(|s| s.launch_at_login);
     let chk = |b: bool| if b { " checked" } else { "" };
 
-    // Primary daily view: General & Menu Bar Preferences
     let _ = write!(
         out,
-        "<div class=\"grid-2\"><article class=\"card\"><div class=\"card-title\"><span>{}</span><span class=\"muted tabular\">v{}</span></div><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"launch_at_login\"{} /></label><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"show_dock_icon\"{} /></label><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"hide_system_procs\"{} /></label><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"temp_unit_f\"{} /></label><div class=\"row-actions mt-16\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"toggle-lang\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"toggle-theme\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"show-onboarding\">{}</button></div></article>",
-        esc_html(tr(lang, "prefs_general")),
+        "<header class=\"page-header\"><div><h1 class=\"page-title\">{}</h1><p class=\"page-sub\">{}</p></div><span class=\"badge b-norm tabular\">v{}</span></header>",
+        esc_html(tr(lang, "tab_system")),
+        esc_html(tr(lang, "sub_system")),
         esc_html(&input.app_version),
-        if lang == Lang::Tr { "Oturum açıldığında EXIS'i başlat" } else { "Launch EXIS at login" },
+    );
+
+    let _ = write!(
+        out,
+        "<div class=\"grid-2\"><article class=\"card\"><div class=\"card-title\"><span>{}</span></div><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"launch_at_login\"{} /></label><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"show_dock_icon\"{} /></label><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"hide_system_procs\"{} /></label><label class=\"kv-row\"><span>{}</span><input type=\"checkbox\" data-pref=\"temp_unit_f\"{} /></label><div class=\"row-actions mt-16\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"toggle-lang\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"toggle-theme\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"show-onboarding\">{}</button></div></article>",
+        esc_html(tr(lang, "prefs_general")),
+        if lang == Lang::Tr { "Oturum açılışında başlat" } else { "Launch at login" },
         chk(launch_checked),
         if lang == Lang::Tr { "Dock simgesini göster" } else { "Show Dock icon" },
         chk(p.show_dock_icon),
@@ -1734,7 +1863,7 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
         chk(p.hide_system_procs),
         if lang == Lang::Tr { "Fahrenheit (°F) kullan" } else { "Use Fahrenheit (°F)" },
         chk(p.temp_unit_f),
-        if lang == Lang::Tr { "Dil: Türkçe → EN" } else { "Language: EN → Türkçe" },
+        if lang == Lang::Tr { "Dil: Türkçe" } else { "Language: EN" },
         if lang == Lang::Tr { "Tema Değiştir" } else { "Switch Theme" },
         esc_html(tr(lang, "btn_show_onboarding")),
     );
@@ -1745,13 +1874,23 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
         esc_html(tr(lang, "prefs_menubar")),
         if lang == Lang::Tr { "Bellek yüzdesi (RAM %)" } else { "Memory percentage (RAM %)" },
         chk(p.bar_show_ram),
-        if lang == Lang::Tr { "İşlemci sıcaklığı (CPU °C)" } else { "CPU temperature (°C)" },
+        if lang == Lang::Tr { "İşlemci sıcaklığı (°C)" } else { "CPU temperature (°C)" },
         chk(p.bar_show_temp),
-        if lang == Lang::Tr { "Açık yapay zeka durumu" } else { "Active AI status" },
+        if lang == Lang::Tr { "Açık model durumu" } else { "Active AI status" },
         chk(p.bar_show_ai),
     );
 
-    // Extra Accordion 1: Centralized Backups & One-Click Rollback (ALL EXIS transactions in one place)
+    let _ = write!(
+        out,
+        "<div class=\"group-label\">{}</div>",
+        if lang == Lang::Tr {
+            "Yedekler ve Başlangıç"
+        } else {
+            "Backups & Startup"
+        }
+    );
+
+    // Accordion 1: Centralized Backups & One-Click Rollback
     let backup_meta = if input.journal.is_empty() {
         if lang == Lang::Tr {
             "Tüm ayarlar ilk halinde".into()
@@ -1771,7 +1910,7 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
     };
     let _ = write!(
         out,
-        "<details class=\"acc-group mt-16\" data-acc=\"sys-backups\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
+        "<details class=\"acc-group\" data-acc=\"sys-backups\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta tabular\">{}</span></summary><div class=\"acc-body\">",
         esc_html(tr(lang, "sys_backups_title")),
         esc_html(&backup_meta),
     );
@@ -1780,7 +1919,7 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
             out,
             "<p class=\"muted\">{}</p>",
             if lang == Lang::Tr {
-                "EXIS tarafından değiştirilmiş bekleyen bir ayar yok; tüm ayarlar orijinal halinde."
+                "Değiştirilmiş bir ayar yok. Her şey ilk halinde."
             } else {
                 "No active EXIS setting changes — all settings are at their original state."
             }
@@ -1807,7 +1946,7 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
             };
             let _ = write!(
                 out,
-                "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted tabular\">{}</div></div><button type=\"button\" class=\"btn btn-sm\" data-action=\"restore-tx-point\" data-arg=\"{}\">{}</button></div>",
+                "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted tabular\">{}</div></div><button type=\"button\" class=\"btn btn-sm\" data-action=\"restore-tx-point\" data-arg=\"{}\">{}</button></div>",
                 esc_html(&entry.summary),
                 esc_html(&diff_summary),
                 esc_html(&entry.tx_id),
@@ -1820,7 +1959,7 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
             out,
             "<div class=\"kv-row mt-8\"><span class=\"muted tabular\">{} {}</span><button type=\"button\" class=\"btn btn-sm\" data-action=\"prune-tx-history\">{}</button></div>",
             input.archived_journal_count,
-            if lang == Lang::Tr { "eski geri alınmış kayıt arşivde" } else { "reverted record(s) archived" },
+            if lang == Lang::Tr { "eski kayıt arşivde" } else { "reverted record(s) archived" },
             if lang == Lang::Tr { "Arşivi Temizle" } else { "Clear Archive" }
         );
     }
@@ -1833,7 +1972,7 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
         esc_html(tr(lang, "btn_restore_all")),
     );
 
-    // Extra Accordion 2: Startup Items (~/Library/LaunchAgents)
+    // Accordion 2: Startup Items
     let agents_meta = format!(
         "{} {}",
         input.launch_agents.len(),
@@ -1849,9 +1988,9 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
         out,
         "<div class=\"kv-row\"><span class=\"muted\">{}</span><button type=\"button\" class=\"btn btn-sm\" data-action=\"refresh-launch-agents\">{}</button></div>",
         if lang == Lang::Tr {
-            "Yalnızca kullanıcı oturumu başlangıç öğeleri (~/Library/LaunchAgents); sistem dosyalarına dokunulmaz."
+            "Yalnızca kullanıcıya ait başlangıç öğeleri listelenir. Sistem dosyalarına dokunulmaz."
         } else {
-            "User-only LaunchAgents (~/Library/LaunchAgents); macOS system files are never touched."
+            "Lists only user LaunchAgents. macOS system files are never touched."
         },
         esc_html(tr(lang, "btn_refresh")),
     );
@@ -1900,7 +2039,7 @@ fn render_system(out: &mut String, input: &UiRenderInput) {
             };
             let _ = write!(
                 out,
-                "<div class=\"kv-row\"><div><strong>{}</strong><div class=\"muted\"><code class=\"path\">{}</code></div></div><div class=\"row-actions\"><span class=\"{st_cls}\">{st_lbl}</span>{action_btn}</div></div>",
+                "<div class=\"kv-row\"><div class=\"row-main\"><strong>{}</strong><div class=\"muted\"><code class=\"path\">{}</code></div></div><div class=\"row-actions\"><span class=\"{st_cls}\">{st_lbl}</span>{action_btn}</div></div>",
                 esc_html(&item.label),
                 esc_html(&item.program),
             );
@@ -1920,13 +2059,20 @@ fn render_debug(out: &mut String, input: &UiRenderInput) {
         return;
     };
 
+    let _ = write!(
+        out,
+        "<header class=\"page-header\"><div><h1 class=\"page-title\">{}</h1><p class=\"page-sub\">{}</p></div><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"open-activity-monitor\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"refresh\">{}</button></div></header>",
+        esc_html(tr(lang, "tab_debug")),
+        esc_html(tr(lang, "sub_debug")),
+        esc_html(tr(lang, "btn_activity_monitor")),
+        esc_html(tr(lang, "btn_refresh")),
+    );
+
     out.push_str("<article class=\"card\">");
     let _ = write!(
         out,
-        "<div class=\"card-title\"><span>{}</span><div class=\"row-actions\"><button type=\"button\" class=\"btn btn-sm\" data-action=\"open-activity-monitor\">{}</button><button type=\"button\" class=\"btn btn-sm\" data-action=\"refresh\">{}</button></div></div>",
+        "<div class=\"card-title\"><span>{}</span></div>",
         esc_html(tr(lang, "dbg_ports")),
-        esc_html(tr(lang, "btn_activity_monitor")),
-        esc_html(tr(lang, "btn_refresh")),
     );
     for port in &snap.ports {
         let bcls = if port.open {
@@ -1952,9 +2098,18 @@ fn render_debug(out: &mut String, input: &UiRenderInput) {
 
     let _ = write!(
         out,
-        "<details class=\"acc-group mt-16\" data-acc=\"dbg-report\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta\">{}</span></summary><div class=\"acc-body\"><div class=\"row-actions mt-8\"><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"copy-report\">{}</button></div><pre class=\"report-pre tabular mt-8\">{}</pre></div></details>",
+        "<div class=\"group-label\">{}</div>",
+        if lang == Lang::Tr {
+            "Teknik Özet"
+        } else {
+            "Technical Summary"
+        }
+    );
+    let _ = write!(
+        out,
+        "<details class=\"acc-group\" data-acc=\"dbg-report\"><summary class=\"acc-summary\"><span class=\"acc-title\">{}</span><span class=\"acc-meta\">{}</span></summary><div class=\"acc-body\"><div class=\"row-actions mt-8\"><button type=\"button\" class=\"btn btn-sm primary\" data-action=\"copy-report\">{}</button></div><pre class=\"report-pre tabular mt-8\">{}</pre></div></details>",
         esc_html(tr(lang, "dbg_report")),
-        if lang == Lang::Tr { "Kopyalanabilir teknik özet" } else { "Copyable technical summary" },
+        if lang == Lang::Tr { "Kopyalanabilir rapor" } else { "Copyable report" },
         esc_html(tr(lang, "btn_copy_report")),
         esc_html(&snap.debug_report),
     );
